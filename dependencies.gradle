@@ -32,3 +32,12 @@ dependencies {
     // Own mod: local sibling build first, latest GitHub release second.
     implementation(ownMod("MBUI-1.7.10-GMRS", "2.0.0"))
 }
+// Angelica is a client-side renderer. Keep it on the dev client classpath but exclude it from the dev dedicated
+// server, where its ThreadedBlockData mixin crashes during bootstrap.
+tasks.withType(org.gradle.api.tasks.JavaExec).configureEach { task ->
+    if (task.name.startsWith("runServer")) {
+        task.doFirst {
+            classpath = classpath.filter { file -> !file.name.toLowerCase().startsWith("angelica-") }
+        }
+    }
+}
