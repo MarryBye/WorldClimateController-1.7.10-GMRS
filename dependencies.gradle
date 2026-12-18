@@ -30,7 +30,7 @@ dependencies {
     runtimeOnlyNonPublishable("com.github.GTNewHorizons:lwjgl3ify:3.1.1:dev")
 
     // Own mod: local sibling build first, latest GitHub release second.
-    implementation(ownMod("MBUI-1.7.10-GMRS", "2.0.0"))
+    implementation(ownMod("MBUI-1.7.10-GMRS", "2.1.0"))
 }
 // Angelica is a client-side renderer. Keep it on the dev client classpath but exclude it from the dev dedicated
 // server, where its ThreadedBlockData mixin crashes during bootstrap.
