@@ -1,6 +1,5 @@
 package com.marrybye.worldclimatecontroller.client;
 
-import java.util.List;
 import java.util.Locale;
 
 import net.minecraft.world.biome.BiomeGenBase;
@@ -14,24 +13,23 @@ final class PreviewPalette {
 
     private PreviewPalette() {}
 
-    static int colorForMode(PreviewCell cell, PreviewMode mode, float reliefShade) {
-        if (cell == null) {
-            return 0xFF202020;
-        }
-        if (cell.isError()) {
-            return 0xFF501818;
-        }
+    static int colorForSample(BiomeGenBase biome, float temperature, float height, byte kind, int seaLevel,
+        PreviewMode mode, float shade) {
         switch (mode) {
             case RELIEF:
-                return reliefColor(cell, reliefShade);
+                return reliefColor(height, seaLevel, shade);
             case TEMPERATURE:
-                return temperatureColor(cell.avgTemperature);
+                return temperatureColor(temperature);
             case HEIGHT:
-                return heightColor(cell);
+                return heightColor(height, seaLevel);
             case BIOME:
             default:
-                return biomeColor(cell);
+                return biomeColor(biome, temperature, kind);
         }
+    }
+
+    static int applyShade(int color, float shade) {
+        return shadeColor(color, shade);
     }
 
     static int placeholderColor() {
@@ -94,34 +92,31 @@ final class PreviewPalette {
         return argb(255, r, g, b);
     }
 
-    private static int reliefColor(PreviewCell cell, float shade) {
-        float sea = cell.seaLevel;
-        if (cell.avgHeight <= sea) {
-            float depth = Math.max(0.0F, sea - cell.avgHeight);
+    private static int reliefColor(float height, int sea, float shade) {
+        if (height <= sea) {
+            float depth = Math.max(0.0F, sea - height);
             float k = clamp01(depth / 32.0F);
             int r = lerp(108, 18, k);
             int g = lerp(194, 56, k);
             int b = lerp(214, 120, k);
             return shadeColor(argb(255, r, g, b), shade);
         }
-        float elevation = cell.avgHeight - sea;
+        float elevation = height - sea;
         float[] stops = { 0.0F, 2.0F, 12.0F, 24.0F, 38.0F, 52.0F };
         int[] colors = { 0xFFD8CC94, 0xFF78B25A, 0xFF5A9448, 0xFF8A8F78, 0xFFA8A8A0, 0xFFEEF3F7 };
         int color = sampleStops(stops, colors, elevation);
         return shadeColor(color, shade);
     }
 
-    private static int heightColor(PreviewCell cell) {
-        float h = cell.avgHeight;
-        float sea = cell.seaLevel;
-        if (h < sea) {
-            int depth = Math.max(0, Math.round(sea - h));
+    private static int heightColor(float height, int sea) {
+        if (height < sea) {
+            int depth = Math.max(0, Math.round(sea - height));
             int band = Math.min(8, depth / 4);
             int[] colors = { 0xFFA9E2F2, 0xFF70C9EA, 0xFF45A9DF, 0xFF2C87CA, 0xFF2067AE, 0xFF194C8D, 0xFF14376E,
                 0xFF102754, 0xFF0C1B3D };
             return colors[band];
         }
-        int elevation = Math.max(0, Math.round(h - sea));
+        int elevation = Math.max(0, Math.round(height - sea));
         int band = elevation / 4;
         int[] colors = { 0xFFD8D28E, 0xFFB8D970, 0xFF8AD45E, 0xFFBFD954, 0xFFEEDB4C, 0xFFF2B93F, 0xFFED8B3A, 0xFFE35D4A,
             0xFFD6528A, 0xFFE4A8D8 };
@@ -131,10 +126,10 @@ final class PreviewPalette {
         return colors[band];
     }
 
-    private static int biomeColor(PreviewCell cell) {
-        if (cell.waterFraction >= 0.5F || cell.dominantKind <= PreviewColumn.KIND_OCEAN) {
-            int band = ClimateBands.temperatureBand(cell.avgTemperature);
-            boolean deep = cell.dominantKind == PreviewColumn.KIND_DEEP_OCEAN;
+    private static int biomeColor(BiomeGenBase biome, float temperature, byte kind) {
+        if (kind <= PreviewColumn.KIND_OCEAN) {
+            int band = ClimateBands.temperatureBand(temperature);
+            boolean deep = kind == PreviewColumn.KIND_DEEP_OCEAN;
             switch (band) {
                 case ClimateBands.BAND_FROZEN:
                     return deep ? 0xFF79B6D9 : 0xFFB5E6FA;
@@ -148,56 +143,25 @@ final class PreviewPalette {
                     return 0xFF34CFC8;
             }
         }
-        if (cell.dominantKind == PreviewColumn.KIND_COAST && cell.biomes.size() <= 1) {
-            int band = ClimateBands.temperatureBand(cell.avgTemperature);
+        if (kind == PreviewColumn.KIND_COAST) {
+            int band = ClimateBands.temperatureBand(temperature);
             if (band == ClimateBands.BAND_FROZEN) {
                 return 0xFFD4EAF5;
             }
-            BiomeGenBase base = cell.dominantBiome();
-            if (base == BiomeGenBase.stoneBeach) {
+            if (biome == BiomeGenBase.stoneBeach) {
                 return 0xFF8C9298;
             }
             return 0xFFE8DA96;
         }
-
-        List<PreviewCell.BiomeShare> shares = cell.biomes;
-        if (shares.isEmpty()) {
-            return 0xFF608040;
-        }
-        if (shares.size() == 1) {
-            return colorForBiome(shares.get(0).biome, cell);
-        }
-        // Blend the listed biomes so a mixed region cell reflects its composition instead of hiding it.
-        double weightSum = 0.0D;
-        double r = 0.0D;
-        double g = 0.0D;
-        double b = 0.0D;
-        int limit = Math.min(4, shares.size());
-        for (int i = 0; i < limit; i++) {
-            PreviewCell.BiomeShare share = shares.get(i);
-            int color = colorForBiome(share.biome, cell);
-            double weight = Math.max(0.01D, share.fraction);
-            r += ((color >> 16) & 255) * weight;
-            g += ((color >> 8) & 255) * weight;
-            b += (color & 255) * weight;
-            weightSum += weight;
-        }
-        if (weightSum <= 0.0D) {
-            return colorForBiome(cell.dominantBiome(), cell);
-        }
-        return argb(
-            255,
-            (int) Math.round(r / weightSum),
-            (int) Math.round(g / weightSum),
-            (int) Math.round(b / weightSum));
+        return colorForBiome(biome, temperature);
     }
 
-    private static int colorForBiome(BiomeGenBase base, PreviewCell cell) {
+    private static int colorForBiome(BiomeGenBase base, float avgTemperature) {
         if (base == null) {
             return 0xFF60A040;
         }
         String name = base.biomeName == null ? "" : base.biomeName.toLowerCase(Locale.ROOT);
-        int tempBand = ClimateBands.temperatureBand(cell.avgTemperature);
+        int tempBand = ClimateBands.temperatureBand(avgTemperature);
 
         if (name.contains("vampire")) {
             return 0xFF7A389E;

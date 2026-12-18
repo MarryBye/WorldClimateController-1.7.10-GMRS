@@ -2,10 +2,14 @@ package com.marrybye.worldclimatecontroller.client;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
@@ -16,6 +20,7 @@ import org.lwjgl.input.Mouse;
 import com.marrybye.mbui.ui.UiBackground;
 import com.marrybye.mbui.ui.UiBreadcrumb;
 import com.marrybye.mbui.ui.UiButton;
+import com.marrybye.mbui.ui.UiCheckbox;
 import com.marrybye.mbui.ui.UiChunkMap;
 import com.marrybye.mbui.ui.UiComponent;
 import com.marrybye.mbui.ui.UiContextMenu;
@@ -26,6 +31,7 @@ import com.marrybye.mbui.ui.UiText;
 import com.marrybye.mbui.ui.UiTextButton;
 import com.marrybye.mbui.ui.UiTextField;
 import com.marrybye.mbui.ui.UiTheme;
+import com.marrybye.mbui.ui.UiToggle;
 import com.marrybye.worldclimatecontroller.WorldClimateController;
 import com.marrybye.worldclimatecontroller.api.ClimateBands;
 import com.marrybye.worldclimatecontroller.api.PreviewColumn;
@@ -40,20 +46,40 @@ import com.marrybye.worldclimatecontroller.network.PacketClimateTeleport;
 import com.marrybye.worldclimatecontroller.network.WccNetwork;
 
 /**
- * Shared WCC preview screen opened by {@code /wcc_preview} and from the RWG create-world button. It renders MBUI's
- * region/chunk map with relief, temperature, height and biome modes, background-aggregated region/chunk tooltips,
- * right-click copy/teleport actions and an optional create-world seed editor.
+ * Shared WCC preview screen opened by {@code /wcc_preview} and from the RWG create-world button. It has two separate
+ * views: the world map (normal terrain raster, region selection grid, no structure markers, region info lists the
+ * structures present) and the region map (one 8x8 chunk region with the chunk grid, structure markers and chunk
+ * selection). Single click selects a region/chunk and shows concise info in the left panel; double-clicking a region
+ * opens its region map. Right-click provides Copy coordinates and Teleport. A flag on MBUI's {@link UiChunkMap} keeps
+ * hover tooltips disabled here.
  */
 public class GuiWccPreview extends GuiScreen {
 
+    private enum PreviewView {
+        WORLD,
+        REGION
+    }
+
     private static final int REGION_SIZE_CHUNKS = 8;
-    private static final float MIN_ZOOM = 0.0625F;
-    private static final float MAX_ZOOM = 32.0F;
-    private static final float DEFAULT_ZOOM = 2.0F;
-    private static final float CHUNK_DETAIL_ZOOM = 4.0F;
-    private static final int MAX_MAP_TEXELS = 8192;
-    private static final int TOOLTIP_MAX_WIDTH = 260;
-    private static final long REFRESH_INTERVAL_MS = 80L;
+    private static final float WORLD_MIN_ZOOM = 0.125F;
+    private static final float WORLD_MAX_ZOOM = 32.0F;
+    private static final float WORLD_DEFAULT_ZOOM = 2.0F;
+    private static final int MAX_RASTER_SAMPLES = 65536;
+    private static final long WORLD_RASTER_TAG = 0L;
+    private static final String[] STRUCTURE_TYPES = { "monument", "shipwreck", "ocean_ruins", "village", "scattered" };
+
+    private static final class StructureScanResult {
+
+        final int token;
+        final long key;
+        final List<PreviewStructure> structures;
+
+        StructureScanResult(int token, long key, List<PreviewStructure> structures) {
+            this.token = token;
+            this.key = key;
+            this.structures = structures;
+        }
+    }
 
     private final boolean createWorldMode;
     private final boolean canTeleport;
@@ -66,58 +92,45 @@ public class GuiWccPreview extends GuiScreen {
     private long activeSeed;
     private String activeProviderLabel = "wcc";
 
-    private PreviewDataSource source;
-    private PreviewCache cache;
+    private PreviewView view = PreviewView.WORLD;
+    private PreviewStructureSource structureSource;
+    private PreviewEngine engine;
     private long dataSeed = Long.MIN_VALUE;
-    private int dataRegionSize = -1;
-    private boolean dataRefreshPending;
-    private long lastDataRefreshMs;
     private PreviewMode mode = PreviewMode.RELIEF;
-    private List<PreviewStructure> structures = Collections.emptyList();
-    private List<UiChunkMap.Marker> structureMarkers = Collections.emptyList();
-    private int scannedMinChunkX = Integer.MIN_VALUE;
-    private int scannedMinChunkZ = Integer.MIN_VALUE;
-    private int scannedMaxChunkX = Integer.MIN_VALUE;
-    private int scannedMaxChunkZ = Integer.MIN_VALUE;
+    private boolean structureSourceAvailable;
+
+    private double worldCenterX;
+    private double worldCenterZ;
+    private float worldZoom = WORLD_DEFAULT_ZOOM;
+    private int regionX;
+    private int regionZ;
+    private int selectedRegionX;
+    private int selectedRegionZ;
+    private int selectedChunkX;
+    private int selectedChunkZ;
+
+    private boolean showStructures = true;
+    private final Map<String, Boolean> structureFilters = defaultStructureFilters();
+    private final Map<Long, List<PreviewStructure>> structureRegionCache = new HashMap<Long, List<PreviewStructure>>();
     private final Object structureLock = new Object();
     private int structureScanToken;
     private Thread structureScanThread;
     private boolean structureScanning;
+    private int structureScanRegionX;
+    private int structureScanRegionZ;
+    private long currentStructureKey = Long.MIN_VALUE;
+    private List<PreviewStructure> currentStructures = Collections.emptyList();
+    private boolean currentStructuresReady;
+    private List<UiChunkMap.Marker> structureMarkers = Collections.emptyList();
     private volatile StructureScanResult pendingStructureResult;
-
-    private static final class StructureScanResult {
-
-        final int token;
-        final int minChunkX;
-        final int minChunkZ;
-        final int maxChunkX;
-        final int maxChunkZ;
-        final List<PreviewStructure> structures;
-
-        StructureScanResult(int token, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ,
-            List<PreviewStructure> structures) {
-            this.token = token;
-            this.minChunkX = minChunkX;
-            this.minChunkZ = minChunkZ;
-            this.maxChunkX = maxChunkX;
-            this.maxChunkZ = maxChunkZ;
-            this.structures = structures;
-        }
-    }
-
-    private int centerChunkX;
-    private int centerChunkZ;
-    private int hoveredCellX;
-    private int hoveredCellZ;
-    private boolean hoveredIsRegion;
-    private int selectedCellX;
-    private int selectedCellZ;
-    private boolean selectedIsRegion;
-    private boolean hasSelection;
 
     private boolean mapConfigured;
     private boolean seedFieldReady;
-    private boolean lastHoverState;
+    private long lastRasterProgress = -2L;
+    private int mapAreaX;
+    private int mapAreaY;
+    private int mapAreaWidth;
+    private int mapAreaHeight;
 
     private final UiBackground background = new UiBackground();
     private final UiBreadcrumb breadcrumb = new UiBreadcrumb();
@@ -128,12 +141,25 @@ public class GuiWccPreview extends GuiScreen {
         .setColor(UiTheme.TEXT_MUTED);
     private final UiScrollList infoList = new UiScrollList().setRowHeight(10);
     private final List<UiTextButton> modeButtons = new ArrayList<UiTextButton>();
+    private final UiText structuresLabel = new UiText("").setShadow(true)
+        .setColor(UiTheme.TEXT);
+    private final UiToggle structuresToggle = new UiToggle(true);
+    private final List<UiCheckbox> structureCheckboxes = new ArrayList<UiCheckbox>();
     private final UiButton randomSeedButton = new UiButton("").setIcon(UiIcons.REFRESH);
     private final UiButton generateSeedButton = new UiButton("").setIcon(UiIcons.CHECK);
     private final UiButton zoomOutButton = new UiButton("").setIcon(UiIcons.REMOVE);
     private final UiButton zoomInButton = new UiButton("").setIcon(UiIcons.ADD);
     private final UiButton centerButton = new UiButton("").setIcon(UiIcons.PLACE);
+    private final UiButton backButton = new UiButton("").setIcon(UiIcons.ARROW_LEFT);
     private final UiButton closeButton = new UiButton("").setIcon(UiIcons.CROSS);
+
+    private static Map<String, Boolean> defaultStructureFilters() {
+        Map<String, Boolean> filters = new LinkedHashMap<String, Boolean>();
+        for (String type : STRUCTURE_TYPES) {
+            filters.put(type, Boolean.TRUE);
+        }
+        return filters;
+    }
 
     /** In-game preview opened by {@code /wcc_preview}. */
     public GuiWccPreview(long seed, int centerChunkX, int centerChunkZ, boolean canTeleport, String providerId,
@@ -146,13 +172,14 @@ public class GuiWccPreview extends GuiScreen {
         this.seedBridge = null;
         this.seedText = Long.toString(seed);
         this.activeSeed = seed;
-        this.centerChunkX = centerChunkX;
-        this.centerChunkZ = centerChunkZ;
-        this.hoveredCellX = centerChunkX;
-        this.hoveredCellZ = centerChunkZ;
-        this.selectedCellX = centerChunkX;
-        this.selectedCellZ = centerChunkZ;
-        this.hasSelection = false;
+        this.worldCenterX = centerChunkX + 0.5D;
+        this.worldCenterZ = centerChunkZ + 0.5D;
+        this.regionX = Math.floorDiv(centerChunkX, REGION_SIZE_CHUNKS);
+        this.regionZ = Math.floorDiv(centerChunkZ, REGION_SIZE_CHUNKS);
+        this.selectedRegionX = regionX;
+        this.selectedRegionZ = regionZ;
+        this.selectedChunkX = regionX * REGION_SIZE_CHUNKS + REGION_SIZE_CHUNKS / 2;
+        this.selectedChunkZ = regionZ * REGION_SIZE_CHUNKS + REGION_SIZE_CHUNKS / 2;
     }
 
     /** Create-world preview opened from the RWG customize button. */
@@ -166,12 +193,14 @@ public class GuiWccPreview extends GuiScreen {
         this.seedBridge = seedBridge;
         this.seedText = seedText == null ? "" : seedText;
         this.activeSeed = parseSeed(this.seedText);
-        this.centerChunkX = 0;
-        this.centerChunkZ = 0;
-        this.hoveredCellX = 0;
-        this.hoveredCellZ = 0;
-        this.selectedCellX = 0;
-        this.selectedCellZ = 0;
+        this.worldCenterX = 0.5D;
+        this.worldCenterZ = 0.5D;
+        this.regionX = 0;
+        this.regionZ = 0;
+        this.selectedRegionX = 0;
+        this.selectedRegionZ = 0;
+        this.selectedChunkX = REGION_SIZE_CHUNKS / 2;
+        this.selectedChunkZ = REGION_SIZE_CHUNKS / 2;
     }
 
     private static long parseSeed(String text) {
@@ -197,10 +226,10 @@ public class GuiWccPreview extends GuiScreen {
 
         int maxLeft = Math.max(120, width - margin * 2 - mapGap - 120);
         int leftWidth = Math.min(Math.min(230, maxLeft), Math.max(170, width / 4));
-        int mapAreaX = margin + leftWidth + mapGap;
-        int mapAreaY = top;
-        int mapAreaWidth = Math.max(80, width - margin - mapAreaX);
-        int mapAreaHeight = Math.max(80, height - bottom - mapAreaY);
+        mapAreaX = margin + leftWidth + mapGap;
+        mapAreaY = top;
+        mapAreaWidth = Math.max(80, width - margin - mapAreaX);
+        mapAreaHeight = Math.max(80, height - bottom - mapAreaY);
 
         background.x = 0;
         background.y = 0;
@@ -212,155 +241,266 @@ public class GuiWccPreview extends GuiScreen {
         leftPanel.width = leftWidth;
         leftPanel.height = Math.max(80, height - bottom - top);
         leftPanel.setClip(true);
-        leftPanel.clearChildren();
-
-        int contentX = leftPanel.contentX();
-        int contentY = leftPanel.contentY();
-        int contentWidth = leftPanel.contentWidth();
-        int contentBottom = top + leftPanel.height - UiTheme.PANEL_PADDING;
 
         if (!mapConfigured) {
             chunkMap.setRegionSizeChunks(REGION_SIZE_CHUNKS)
-                .setChunkDetailZoom(CHUNK_DETAIL_ZOOM)
-                .setZoomLimits(MIN_ZOOM, MAX_ZOOM)
-                .setZoom(DEFAULT_ZOOM)
-                .setMaxTexels(MAX_MAP_TEXELS)
+                .setZoomLimits(WORLD_MIN_ZOOM, WORLD_MAX_ZOOM)
+                .setZoom(WORLD_DEFAULT_ZOOM)
                 .setDrawGrid(true)
-                .setDrawTooltip(true);
-            chunkMap.setCenterChunk(centerChunkX, centerChunkZ);
+                .setDrawTooltip(false)
+                .setDrawHoverHighlight(false)
+                .setRegionView(true)
+                .setRasterLayerProvider(new UiChunkMap.RasterLayerProvider() {
+
+                    @Override
+                    public UiChunkMap.RasterLayer getRasterLayer() {
+                        return visibleRasterLayer();
+                    }
+                })
+                .setCellClickListener(new UiChunkMap.CellActivationListener() {
+
+                    @Override
+                    public void onCell(int cellX, int cellZ, boolean region, int button) {
+                        onMapClick(cellX, cellZ);
+                    }
+                })
+                .setCellDoubleClickListener(new UiChunkMap.CellDoubleClickListener() {
+
+                    @Override
+                    public void onDoubleClick(int cellX, int cellZ, boolean region) {
+                        onMapDoubleClick(cellX, cellZ, region);
+                    }
+                })
+                .setCellContextMenuProvider(new UiChunkMap.CellContextMenuProvider() {
+
+                    @Override
+                    public List<UiContextMenu.Item> itemsAt(int cellX, int cellZ, boolean region) {
+                        return contextMenuItems(cellX, cellZ, region);
+                    }
+                })
+                .setMarkerProvider(new UiChunkMap.MarkerProvider() {
+
+                    @Override
+                    public List<UiChunkMap.Marker> markers() {
+                        return structureMarkers;
+                    }
+                });
+            chunkMap.setViewCenter(worldCenterX, worldCenterZ);
+            chunkMap.setZoom(worldZoom);
             mapConfigured = true;
         }
-        chunkMap.x = mapAreaX;
-        chunkMap.y = mapAreaY;
-        chunkMap.width = mapAreaWidth;
-        chunkMap.height = mapAreaHeight;
-        chunkMap.setTooltipMaxWidth(TOOLTIP_MAX_WIDTH);
-        chunkMap.setCellColorProvider((cellX, cellZ, region) -> colorAt(cellX, cellZ, region));
-        chunkMap.setCellTooltipProvider((cellX, cellZ, region) -> describeCell(cellX, cellZ, region));
-        chunkMap.setCellHoverListener((cellX, cellZ, region, button) -> {
-            hoveredCellX = cellX;
-            hoveredCellZ = cellZ;
-            hoveredIsRegion = region;
-            updateInfoText();
-        });
-        chunkMap.setCellClickListener((cellX, cellZ, region, button) -> {
-            selectedCellX = cellX;
-            selectedCellZ = cellZ;
-            selectedIsRegion = region;
-            hasSelection = true;
-            hoveredCellX = cellX;
-            hoveredCellZ = cellZ;
-            hoveredIsRegion = region;
-            updateInfoText();
-        });
-        chunkMap.setCellContextMenuProvider((cellX, cellZ, region) -> contextMenuItems(cellX, cellZ, region));
-        chunkMap.setMarkerProvider(() -> structureMarkers);
+        layoutMapArea();
+        if (view == PreviewView.WORLD) {
+            chunkMap.setRegionView(true);
+            chunkMap.setZoomLimits(WORLD_MIN_ZOOM, WORLD_MAX_ZOOM);
+            chunkMap.setZoom(worldZoom);
+            chunkMap.setViewCenter(worldCenterX, worldCenterZ);
+        } else {
+            applyRegionCamera();
+        }
 
+        layoutSeedControls();
+
+        modeButtons.clear();
+        for (PreviewMode current : PreviewMode.values()) {
+            final PreviewMode selectedMode = current;
+            UiTextButton button = new UiTextButton(translate(current.labelKey)).setIcon(current.icon)
+                .setSelected(mode == current)
+                .setOnPress(() -> setMode(selectedMode));
+            modeButtons.add(button);
+        }
+
+        structuresToggle.setValue(showStructures);
+        structuresToggle.setOnChange(value -> setShowStructures(value.booleanValue()));
+        structuresLabel.setText(translate("wcc.preview.structures"));
+        structureCheckboxes.clear();
+        for (String structureType : STRUCTURE_TYPES) {
+            final String typeId = structureType;
+            structureCheckboxes.add(
+                new UiCheckbox(translate("wcc.preview.struct." + typeId)).setChecked(isStructureTypeEnabled(typeId))
+                    .setOnChange(checked -> setStructureTypeEnabled(typeId, checked.booleanValue())));
+        }
+
+        ensureData();
+        updateSelectionHighlight();
+        layoutLeftPanel();
+
+        breadcrumb.x = margin;
+        breadcrumb.y = 8;
+        breadcrumb.width = Math.max(1, width - margin * 2);
+        breadcrumb.height = 12;
+        layoutBottomButtons();
+        ensureSelectedRegionStructures();
+        updateBreadcrumb();
+        updateInfoText();
+        updateRasterRequest();
+    }
+
+    private void layoutSeedControls() {
+        if (!createWorldMode) {
+            seedLabel.visible = false;
+            seedField.visible = false;
+            randomSeedButton.visible = false;
+            generateSeedButton.visible = false;
+            return;
+        }
+        seedLabel.visible = true;
+        seedLabel.enabled = true;
+        seedLabel.setText(translate("wcc.preview.seed"));
+        seedField.visible = true;
+        seedField.enabled = true;
+        if (!seedFieldReady) {
+            seedField.setText(seedText);
+            seedField.setMaxLength(32);
+            seedFieldReady = true;
+        }
+        randomSeedButton.visible = true;
+        randomSeedButton.enabled = true;
+        randomSeedButton.setLabel(translate("wcc.preview.seed.random"));
+        randomSeedButton.setOnPress(() -> randomizeSeed());
+        generateSeedButton.visible = true;
+        generateSeedButton.enabled = true;
+        generateSeedButton.setLabel(translate("wcc.preview.seed.generate"));
+        generateSeedButton.setOnPress(() -> regenerateFromSeed());
+    }
+
+    private void layoutLeftPanel() {
+        if (leftPanel.width <= 0) {
+            return;
+        }
+        leftPanel.clearChildren();
+        int contentX = leftPanel.contentX();
+        int contentY = leftPanel.contentY();
+        int contentWidth = leftPanel.contentWidth();
+        int contentBottom = leftPanel.y + leftPanel.height - UiTheme.PANEL_PADDING;
         int cursorY = contentY;
+
         if (createWorldMode) {
             seedLabel.x = contentX;
             seedLabel.y = cursorY;
             seedLabel.width = contentWidth;
-            seedLabel.setText(translate("wcc.preview.seed"));
-            seedLabel.visible = true;
-            seedLabel.enabled = true;
             cursorY += 11;
 
             seedField.x = contentX;
             seedField.y = cursorY;
             seedField.width = contentWidth;
             seedField.height = UiTheme.TEXT_FIELD_HEIGHT;
-            seedField.visible = true;
-            seedField.enabled = true;
-            if (!seedFieldReady) {
-                seedField.setText(seedText);
-                seedField.setMaxLength(32);
-                seedFieldReady = true;
-            }
             cursorY += seedField.height + 4;
 
             randomSeedButton.x = contentX;
             randomSeedButton.y = cursorY;
             randomSeedButton.width = contentWidth;
             randomSeedButton.height = UiTheme.BUTTON_HEIGHT;
-            randomSeedButton.setLabel(translate("wcc.preview.seed.random"));
-            randomSeedButton.setOnPress(() -> randomizeSeed());
-            randomSeedButton.visible = true;
-            randomSeedButton.enabled = true;
             cursorY += UiTheme.BUTTON_HEIGHT + 4;
 
             generateSeedButton.x = contentX;
             generateSeedButton.y = cursorY;
             generateSeedButton.width = contentWidth;
             generateSeedButton.height = UiTheme.BUTTON_HEIGHT;
-            generateSeedButton.setLabel(translate("wcc.preview.seed.generate"));
-            generateSeedButton.setOnPress(() -> regenerateFromSeed());
-            generateSeedButton.visible = true;
-            generateSeedButton.enabled = true;
             cursorY += UiTheme.BUTTON_HEIGHT + 6;
-        } else {
-            seedLabel.visible = false;
-            seedField.visible = false;
-            randomSeedButton.visible = false;
-            generateSeedButton.visible = false;
-        }
 
-        modeButtons.clear();
-        PreviewMode[] modes = PreviewMode.values();
-        for (PreviewMode current : modes) {
-            final PreviewMode selectedMode = current;
-            UiTextButton button = new UiTextButton(translate(current.labelKey)).setIcon(current.icon)
-                .setSelected(mode == current)
-                .setOnPress(() -> setMode(selectedMode));
-            button.x = contentX;
-            button.y = cursorY;
-            button.width = contentWidth;
-            button.height = 20;
-            modeButtons.add(button);
-            cursorY += 22;
-        }
-        cursorY += 2;
-        infoList.x = contentX;
-        infoList.y = cursorY;
-        infoList.width = contentWidth;
-        infoList.height = Math.max(10, contentBottom - cursorY);
-        infoList.setRowHeight(10);
-        infoList.visible = true;
-        infoList.enabled = true;
-
-        if (createWorldMode) {
             leftPanel.add(seedLabel);
             leftPanel.add(seedField);
             leftPanel.add(randomSeedButton);
             leftPanel.add(generateSeedButton);
         }
+
         for (UiTextButton button : modeButtons) {
+            button.x = contentX;
+            button.y = cursorY;
+            button.width = contentWidth;
+            button.height = 18;
+            button.visible = true;
+            button.enabled = true;
             leftPanel.add(button);
+            cursorY += 19;
         }
+        cursorY += 2;
+
+        if (structureSourceAvailable) {
+            structuresLabel.visible = true;
+            structuresLabel.enabled = true;
+            structuresLabel.x = contentX;
+            structuresLabel.y = cursorY + 3;
+            structuresLabel.width = Math.max(10, contentWidth - 50);
+            structuresLabel.height = 10;
+            leftPanel.add(structuresLabel);
+
+            structuresToggle.visible = true;
+            structuresToggle.enabled = true;
+            structuresToggle.width = 46;
+            structuresToggle.height = 14;
+            structuresToggle.x = contentX + contentWidth - structuresToggle.width;
+            structuresToggle.y = cursorY;
+            structuresToggle.setValue(showStructures);
+            leftPanel.add(structuresToggle);
+            cursorY += 16;
+
+            if (showStructures) {
+                for (UiCheckbox checkbox : structureCheckboxes) {
+                    checkbox.visible = true;
+                    checkbox.enabled = true;
+                    checkbox.x = contentX;
+                    checkbox.y = cursorY;
+                    checkbox.width = contentWidth;
+                    checkbox.height = 12;
+                    leftPanel.add(checkbox);
+                    cursorY += 12;
+                }
+                cursorY += 2;
+            } else {
+                for (UiCheckbox checkbox : structureCheckboxes) {
+                    checkbox.visible = false;
+                }
+            }
+        } else {
+            structuresLabel.visible = false;
+            structuresToggle.visible = false;
+            for (UiCheckbox checkbox : structureCheckboxes) {
+                checkbox.visible = false;
+            }
+        }
+
+        infoList.x = contentX;
+        infoList.y = cursorY;
+        infoList.width = contentWidth;
+        infoList.height = Math.max(10, contentBottom - cursorY);
+        infoList.visible = true;
+        infoList.enabled = true;
         leftPanel.add(infoList);
+    }
 
-        breadcrumb.x = margin;
-        breadcrumb.y = 8;
-        breadcrumb.width = mathMax(1, width - margin * 2);
-        breadcrumb.height = 12;
-        updateBreadcrumb();
-
+    private void layoutBottomButtons() {
+        int margin = UiTheme.MARGIN;
         int buttonY = height - 26;
+        int gap = 4;
+
         closeButton.height = UiTheme.BUTTON_HEIGHT;
         closeButton.setLabel(translate(createWorldMode ? "wcc.preview.apply_back" : "wcc.preview.close"));
         closeButton.setOnPress(() -> closeScreen());
         closeButton.width = Math.max(60, closeButton.preferredWidth());
         closeButton.x = width - margin - closeButton.width;
         closeButton.y = buttonY;
+        closeButton.visible = true;
+        closeButton.enabled = true;
 
         centerButton.height = UiTheme.BUTTON_HEIGHT;
         centerButton.setLabel(translate("wcc.preview.center"));
         centerButton.setOnPress(() -> recenterToPlayer());
         centerButton.width = Math.max(60, centerButton.preferredWidth());
-        centerButton.visible = !createWorldMode;
-        centerButton.enabled = !createWorldMode;
-        centerButton.x = closeButton.x - 4 - centerButton.width;
+        centerButton.visible = view == PreviewView.WORLD && !createWorldMode;
+        centerButton.enabled = centerButton.visible;
+        centerButton.x = closeButton.x - gap - centerButton.width;
         centerButton.y = buttonY;
+
+        backButton.height = UiTheme.BUTTON_HEIGHT;
+        backButton.setLabel(translate("wcc.preview.back_world"));
+        backButton.setOnPress(() -> showWorldMap());
+        backButton.width = Math.max(60, backButton.preferredWidth());
+        backButton.visible = view == PreviewView.REGION;
+        backButton.enabled = backButton.visible;
+        backButton.x = margin;
+        backButton.y = buttonY;
 
         zoomOutButton.height = UiTheme.BUTTON_HEIGHT;
         zoomOutButton.setLabel(translate("wcc.preview.zoom_out"));
@@ -368,75 +508,289 @@ public class GuiWccPreview extends GuiScreen {
         zoomOutButton.width = Math.max(20, zoomOutButton.preferredWidth());
         zoomOutButton.x = margin;
         zoomOutButton.y = buttonY;
+        zoomOutButton.visible = view == PreviewView.WORLD;
+        zoomOutButton.enabled = view == PreviewView.WORLD;
 
         zoomInButton.height = UiTheme.BUTTON_HEIGHT;
         zoomInButton.setLabel(translate("wcc.preview.zoom_in"));
         zoomInButton.setOnPress(() -> zoomCentered(1));
         zoomInButton.width = Math.max(20, zoomInButton.preferredWidth());
-        zoomInButton.x = zoomOutButton.x + zoomOutButton.width + 4;
+        zoomInButton.x = zoomOutButton.x + zoomOutButton.width + gap;
         zoomInButton.y = buttonY;
-
-        ensureData();
-        ensureStructures();
-        updateInfoText();
+        zoomInButton.visible = view == PreviewView.WORLD;
+        zoomInButton.enabled = view == PreviewView.WORLD;
     }
 
-    private static int mathMax(int a, int b) {
-        return a > b ? a : b;
+    private void closeData() {
+        cancelStructureScan();
+        if (engine != null) {
+            engine.close();
+            engine = null;
+        }
+        structureSource = null;
+        structureSourceAvailable = false;
+        dataSeed = Long.MIN_VALUE;
+        structureRegionCache.clear();
+        currentStructureKey = Long.MIN_VALUE;
+        currentStructures = Collections.emptyList();
+        currentStructuresReady = false;
+        structureMarkers = Collections.emptyList();
     }
 
     private void ensureData() {
-        if (cache != null && dataSeed == activeSeed && dataRegionSize == chunkMap.getRegionSizeChunks()) {
+        if (engine != null && dataSeed == activeSeed) {
             return;
         }
-        cancelStructureScan();
-        structures = Collections.emptyList();
-        structureMarkers = Collections.emptyList();
-        resetScannedStructureArea();
-        if (cache != null) {
-            cache.close();
-            cache = null;
-        }
-        source = null;
-        activeProviderLabel = "wcc";
+        closeData();
         PreviewDataProvider provider = providerId.isEmpty() ? null : PreviewRegistry.get(providerId);
+        PreviewDataSource created = null;
+        activeProviderLabel = "wcc";
         if (provider != null) {
             try {
-                source = provider.createDataSource(new PreviewRequest(activeSeed, provider.getId(), contextToken));
-                if (source != null) {
+                created = provider.createDataSource(new PreviewRequest(activeSeed, provider.getId(), contextToken));
+                if (created != null) {
                     activeProviderLabel = provider.getId();
                 }
             } catch (Throwable throwable) {
                 WorldClimateController.LOG
                     .warn("Failed to create preview source for provider {}; using WCC fallback", providerId, throwable);
-                source = null;
+                created = null;
             }
         }
-        if (source == null) {
-            source = new WccFallbackPreviewSource(activeSeed);
+        if (created == null) {
+            created = new WccFallbackPreviewSource(activeSeed);
             activeProviderLabel = "wcc";
         }
-        cache = new PreviewCache(activeSeed, source, chunkMap.getRegionSizeChunks());
+        structureSource = created instanceof PreviewStructureSource ? (PreviewStructureSource) created : null;
+        structureSourceAvailable = structureSource != null;
+        engine = new PreviewEngine(activeSeed, created, REGION_SIZE_CHUNKS);
         dataSeed = activeSeed;
-        dataRegionSize = chunkMap.getRegionSizeChunks();
-        dataRefreshPending = true;
-        chunkMap.invalidate();
+        lastRasterProgress = -2L;
     }
 
     private void rebuildData() {
-        dataSeed = Long.MIN_VALUE;
-        dataRegionSize = -1;
+        closeData();
         ensureData();
-        ensureStructures();
+        if (leftPanel.width > 20) {
+            layoutLeftPanel();
+        }
+        ensureSelectedRegionStructures();
         updateBreadcrumb();
         updateInfoText();
+        updateRasterRequest();
     }
 
-    private void resetScannedStructureArea() {
-        scannedMinChunkX = Integer.MIN_VALUE;
-        scannedMinChunkZ = Integer.MIN_VALUE;
-        scannedMaxChunkX = Integer.MIN_VALUE;
-        scannedMaxChunkZ = Integer.MIN_VALUE;
+    private UiChunkMap.RasterLayer visibleRasterLayer() {
+        if (engine == null) {
+            return null;
+        }
+        UiChunkMap.RasterLayer layer = engine.getReadyRaster();
+        if (layer == null || engine.getReadyRasterGroupTag() != currentRasterGroupTag()) {
+            return null;
+        }
+        return layer;
+    }
+
+    private long currentRasterGroupTag() {
+        if (view == PreviewView.WORLD) {
+            return WORLD_RASTER_TAG;
+        }
+        return regionTag(regionX, regionZ);
+    }
+
+    private static long regionTag(int regionX, int regionZ) {
+        return 0x8000000000000000L | ((long) regionX & 0xFFFFFFFFL) << 32 | (long) regionZ & 0xFFFFFFFFL;
+    }
+
+    private static long regionKey(int regionX, int regionZ) {
+        return ((long) regionX << 32) | (regionZ & 0xFFFFFFFFL);
+    }
+
+    private PreviewEngine.RasterSpec buildRasterSpec() {
+        if (engine == null || mapAreaWidth <= 0 || mapAreaHeight <= 0) {
+            return null;
+        }
+        if (view == PreviewView.WORLD) {
+            double left = chunkMap.getViewLeftChunkX();
+            double right = chunkMap.getViewRightChunkX();
+            double top = chunkMap.getViewTopChunkZ();
+            double bottom = chunkMap.getViewBottomChunkZ();
+            if (!(right > left) || !(bottom > top)) {
+                return null;
+            }
+            double scale = Math.sqrt(MAX_RASTER_SAMPLES / (mapAreaWidth * (double) mapAreaHeight));
+            int rasterWidth = Math.max(32, (int) Math.round(mapAreaWidth * scale));
+            int rasterHeight = Math.max(32, (int) Math.round(mapAreaHeight * scale));
+            while ((long) rasterWidth * rasterHeight > MAX_RASTER_SAMPLES) {
+                if (rasterWidth >= rasterHeight && rasterWidth > 32) {
+                    rasterWidth--;
+                } else if (rasterHeight > 32) {
+                    rasterHeight--;
+                } else {
+                    break;
+                }
+            }
+            return new PreviewEngine.RasterSpec(
+                WORLD_RASTER_TAG,
+                mode,
+                rasterWidth,
+                rasterHeight,
+                left,
+                top,
+                right,
+                bottom);
+        }
+        int resolution = (int) Math.floor(Math.sqrt(MAX_RASTER_SAMPLES));
+        double minChunkX = regionX * (double) REGION_SIZE_CHUNKS;
+        double minChunkZ = regionZ * (double) REGION_SIZE_CHUNKS;
+        return new PreviewEngine.RasterSpec(
+            regionTag(regionX, regionZ),
+            mode,
+            resolution,
+            resolution,
+            minChunkX,
+            minChunkZ,
+            minChunkX + REGION_SIZE_CHUNKS,
+            minChunkZ + REGION_SIZE_CHUNKS);
+    }
+
+    private void updateRasterRequest() {
+        if (engine != null) {
+            engine.requestRaster(buildRasterSpec());
+        }
+    }
+
+    private void layoutMapArea() {
+        if (view == PreviewView.WORLD) {
+            chunkMap.x = mapAreaX;
+            chunkMap.y = mapAreaY;
+            chunkMap.width = mapAreaWidth;
+            chunkMap.height = mapAreaHeight;
+            return;
+        }
+        int fit = Math.max(32, Math.min(mapAreaWidth, mapAreaHeight));
+        chunkMap.x = mapAreaX + (mapAreaWidth - fit) / 2;
+        chunkMap.y = mapAreaY + (mapAreaHeight - fit) / 2;
+        chunkMap.width = fit;
+        chunkMap.height = fit;
+    }
+
+    private void applyRegionCamera() {
+        double fit = Math.max(32.0D, chunkMap.width);
+        float zoom = (float) (fit / REGION_SIZE_CHUNKS);
+        double centerX = regionX * (double) REGION_SIZE_CHUNKS + REGION_SIZE_CHUNKS / 2.0D;
+        double centerZ = regionZ * (double) REGION_SIZE_CHUNKS + REGION_SIZE_CHUNKS / 2.0D;
+        chunkMap.setRegionView(false);
+        chunkMap.setZoomLimits(zoom, zoom);
+        chunkMap.setZoom(zoom);
+        chunkMap.setViewCenter(centerX, centerZ);
+    }
+
+    private void syncWorldCameraFromMap() {
+        worldCenterX = chunkMap.getViewCenterChunkX();
+        worldCenterZ = chunkMap.getViewCenterChunkZ();
+        worldZoom = chunkMap.getZoom();
+    }
+
+    private void updateSelectionHighlight() {
+        if (view == PreviewView.WORLD) {
+            chunkMap.setSelectedCell(selectedRegionX, selectedRegionZ, true);
+        } else {
+            chunkMap.setSelectedCell(selectedChunkX, selectedChunkZ, false);
+        }
+    }
+
+    private void onMapClick(int cellX, int cellZ) {
+        if (view == PreviewView.WORLD) {
+            boolean changed = selectedRegionX != cellX || selectedRegionZ != cellZ;
+            selectedRegionX = cellX;
+            selectedRegionZ = cellZ;
+            chunkMap.setSelectedCell(cellX, cellZ, true);
+            if (changed) {
+                ensureSelectedRegionStructures();
+            }
+            updateInfoText();
+        } else {
+            selectedChunkX = cellX;
+            selectedChunkZ = cellZ;
+            chunkMap.setSelectedCell(cellX, cellZ, false);
+            updateInfoText();
+        }
+    }
+
+    private void onMapDoubleClick(int cellX, int cellZ, boolean region) {
+        if (view == PreviewView.WORLD && region) {
+            enterRegion(cellX, cellZ);
+        }
+    }
+
+    private void enterRegion(int newRegionX, int newRegionZ) {
+        if (view == PreviewView.REGION) {
+            return;
+        }
+        syncWorldCameraFromMap();
+        regionX = newRegionX;
+        regionZ = newRegionZ;
+        selectedRegionX = newRegionX;
+        selectedRegionZ = newRegionZ;
+        view = PreviewView.REGION;
+        selectedChunkX = regionX * REGION_SIZE_CHUNKS + REGION_SIZE_CHUNKS / 2;
+        selectedChunkZ = regionZ * REGION_SIZE_CHUNKS + REGION_SIZE_CHUNKS / 2;
+        chunkMap.closeContextMenu();
+        layoutMapArea();
+        applyRegionCamera();
+        updateSelectionHighlight();
+        layoutBottomButtons();
+        ensureSelectedRegionStructures();
+        updateBreadcrumb();
+        updateInfoText();
+        updateRasterRequest();
+    }
+
+    private void showWorldMap() {
+        if (view == PreviewView.WORLD) {
+            return;
+        }
+        view = PreviewView.WORLD;
+        selectedRegionX = regionX;
+        selectedRegionZ = regionZ;
+        chunkMap.closeContextMenu();
+        layoutMapArea();
+        chunkMap.setRegionView(true);
+        chunkMap.setZoomLimits(WORLD_MIN_ZOOM, WORLD_MAX_ZOOM);
+        chunkMap.setZoom(worldZoom);
+        chunkMap.setViewCenter(worldCenterX, worldCenterZ);
+        syncWorldCameraFromMap();
+        updateSelectionHighlight();
+        layoutBottomButtons();
+        ensureSelectedRegionStructures();
+        updateBreadcrumb();
+        updateInfoText();
+        updateRasterRequest();
+    }
+
+    private void applyPendingStructureResult() {
+        StructureScanResult pending = pendingStructureResult;
+        if (pending == null) {
+            return;
+        }
+        pendingStructureResult = null;
+        synchronized (structureLock) {
+            if (pending.token != structureScanToken) {
+                return;
+            }
+        }
+        structureScanning = false;
+        structureScanThread = null;
+        structureRegionCache.put(pending.key, pending.structures);
+        if (showStructures && structureSource != null
+            && pending.key == regionKey(targetStructureRegionX(), targetStructureRegionZ())) {
+            currentStructureKey = pending.key;
+            currentStructures = pending.structures;
+            currentStructuresReady = true;
+            rebuildStructureMarkers();
+            updateInfoText();
+        }
     }
 
     private void cancelStructureScan() {
@@ -451,38 +805,65 @@ public class GuiWccPreview extends GuiScreen {
         structureScanning = false;
     }
 
-    private void ensureStructures() {
-        if (!(source instanceof PreviewStructureSource) || structureScanning) {
+    private int targetStructureRegionX() {
+        return view == PreviewView.REGION ? regionX : selectedRegionX;
+    }
+
+    private int targetStructureRegionZ() {
+        return view == PreviewView.REGION ? regionZ : selectedRegionZ;
+    }
+
+    private void ensureSelectedRegionStructures() {
+        int targetRegionX = targetStructureRegionX();
+        int targetRegionZ = targetStructureRegionZ();
+        long targetKey = regionKey(targetRegionX, targetRegionZ);
+        if (!showStructures || structureSource == null) {
+            cancelStructureScan();
+            currentStructureKey = targetKey;
+            currentStructures = Collections.emptyList();
+            currentStructuresReady = false;
+            rebuildStructureMarkers();
             return;
         }
-        int halfVisible = (int) Math
-            .ceil(Math.max(chunkMap.getVisibleChunkWidth(), chunkMap.getVisibleChunkHeight()) / 2.0D);
-        int half = Math.max(192, Math.min(512, halfVisible + 64));
-        int centerX = chunkMap.getCenterChunkX();
-        int centerZ = chunkMap.getCenterChunkZ();
-        final int minX = centerX - half;
-        final int maxX = centerX + half;
-        final int minZ = centerZ - half;
-        final int maxZ = centerZ + half;
-        if (scannedMinChunkX != Integer.MIN_VALUE && minX >= scannedMinChunkX
-            && maxX <= scannedMaxChunkX
-            && minZ >= scannedMinChunkZ
-            && maxZ <= scannedMaxChunkZ) {
+        List<PreviewStructure> cached = structureRegionCache.get(targetKey);
+        if (cached != null) {
+            if (structureScanning && (structureScanRegionX != targetRegionX || structureScanRegionZ != targetRegionZ)) {
+                cancelStructureScan();
+            }
+            currentStructureKey = targetKey;
+            currentStructures = cached;
+            currentStructuresReady = true;
+            rebuildStructureMarkers();
             return;
         }
-        final PreviewStructureSource structureSource = (PreviewStructureSource) source;
+        if (structureScanning && structureScanRegionX == targetRegionX && structureScanRegionZ == targetRegionZ) {
+            return;
+        }
+        cancelStructureScan();
+        currentStructureKey = targetKey;
+        currentStructures = Collections.emptyList();
+        currentStructuresReady = false;
+        rebuildStructureMarkers();
+
+        final PreviewStructureSource scanSource = structureSource;
         final int token;
         synchronized (structureLock) {
             token = ++structureScanToken;
         }
         structureScanning = true;
+        structureScanRegionX = targetRegionX;
+        structureScanRegionZ = targetRegionZ;
+        final int minChunkX = targetRegionX * REGION_SIZE_CHUNKS;
+        final int minChunkZ = targetRegionZ * REGION_SIZE_CHUNKS;
+        final int maxChunkX = minChunkX + REGION_SIZE_CHUNKS - 1;
+        final int maxChunkZ = minChunkZ + REGION_SIZE_CHUNKS - 1;
         Thread thread = new Thread(new Runnable() {
 
             @Override
             public void run() {
                 List<PreviewStructure> found;
                 try {
-                    found = structureSource.scanStructures(minX, minZ, maxX, maxZ);
+                    found = scanSource.scanStructures(minChunkX, minChunkZ, maxChunkX, maxChunkZ);
                 } catch (Throwable ignored) {
                     found = Collections.emptyList();
                 }
@@ -493,7 +874,7 @@ public class GuiWccPreview extends GuiScreen {
                 List<PreviewStructure> result = found == null ? Collections.<PreviewStructure>emptyList() : found;
                 synchronized (structureLock) {
                     if (token == structureScanToken) {
-                        pendingStructureResult = new StructureScanResult(token, minX, minZ, maxX, maxZ, result);
+                        pendingStructureResult = new StructureScanResult(token, targetKey, result);
                     }
                 }
             }
@@ -504,34 +885,48 @@ public class GuiWccPreview extends GuiScreen {
         thread.start();
     }
 
-    private void applyPendingStructureResult() {
-        StructureScanResult pending = pendingStructureResult;
-        if (pending == null) {
+    private void setShowStructures(boolean value) {
+        if (showStructures == value) {
             return;
         }
-        pendingStructureResult = null;
-        if (pending.token != structureScanToken || cache == null) {
-            return;
+        showStructures = value;
+        layoutLeftPanel();
+        if (!showStructures) {
+            cancelStructureScan();
+            currentStructureKey = regionKey(targetStructureRegionX(), targetStructureRegionZ());
+            currentStructures = Collections.emptyList();
+            currentStructuresReady = false;
+            rebuildStructureMarkers();
+            updateInfoText();
+        } else {
+            ensureSelectedRegionStructures();
+            updateInfoText();
         }
-        structureScanning = false;
-        structureScanThread = null;
-        structures = pending.structures;
-        scannedMinChunkX = pending.minChunkX;
-        scannedMinChunkZ = pending.minChunkZ;
-        scannedMaxChunkX = pending.maxChunkX;
-        scannedMaxChunkZ = pending.maxChunkZ;
-        rebuildStructureMarkers();
-        updateInfoText();
-        ensureStructures();
+    }
+
+    private boolean isStructureTypeEnabled(String typeId) {
+        Boolean value = structureFilters.get(typeId);
+        return value == null || value.booleanValue();
+    }
+
+    private void setStructureTypeEnabled(String typeId, boolean enabled) {
+        structureFilters.put(typeId, Boolean.valueOf(enabled));
+        if (showStructures) {
+            rebuildStructureMarkers();
+            updateInfoText();
+        }
     }
 
     private void rebuildStructureMarkers() {
-        if (structures.isEmpty()) {
+        if (view != PreviewView.REGION || !showStructures || !currentStructuresReady || currentStructures.isEmpty()) {
             structureMarkers = Collections.emptyList();
             return;
         }
-        List<UiChunkMap.Marker> markers = new ArrayList<UiChunkMap.Marker>(structures.size());
-        for (PreviewStructure structure : structures) {
+        List<UiChunkMap.Marker> markers = new ArrayList<UiChunkMap.Marker>(currentStructures.size());
+        for (PreviewStructure structure : currentStructures) {
+            if (!isStructureTypeEnabled(structure.getTypeId())) {
+                continue;
+            }
             int size = "monument".equals(structure.getTypeId()) ? 5 : 3;
             markers.add(
                 new UiChunkMap.Marker(
@@ -546,12 +941,7 @@ public class GuiWccPreview extends GuiScreen {
     @Override
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
-        cancelStructureScan();
-        if (cache != null) {
-            cache.close();
-            cache = null;
-        }
-        source = null;
+        closeData();
         chunkMap.dispose();
     }
 
@@ -609,55 +999,28 @@ public class GuiWccPreview extends GuiScreen {
         chunkMap.invalidate();
         updateBreadcrumb();
         updateInfoText();
+        updateRasterRequest();
     }
 
     private void updateBreadcrumb() {
         List<UiBreadcrumb.Segment> segments = new ArrayList<UiBreadcrumb.Segment>();
-        segments.add(new UiBreadcrumb.Segment(translate("wcc.preview.title"), null));
-        segments.add(new UiBreadcrumb.Segment(translate(mode.labelKey), null));
-        segments.add(
-            new UiBreadcrumb.Segment(
-                StatCollector.translateToLocalFormatted("wcc.preview.crumb.center_chunk", centerChunkX, centerChunkZ),
-                null));
+        if (view == PreviewView.WORLD) {
+            segments.add(new UiBreadcrumb.Segment(translate("wcc.preview.world_map"), null));
+            segments.add(new UiBreadcrumb.Segment(translate(mode.labelKey), null));
+        } else {
+            segments.add(new UiBreadcrumb.Segment(translate("wcc.preview.world_map"), () -> showWorldMap()));
+            segments.add(new UiBreadcrumb.Segment(translate("wcc.preview.region_map", regionX, regionZ), null));
+            segments.add(new UiBreadcrumb.Segment(translate(mode.labelKey), null));
+        }
         breadcrumb.setSegments(segments);
-    }
-
-    private int colorAt(int cellX, int cellZ, boolean region) {
-        if (cache == null) {
-            return PreviewPalette.placeholderColor();
-        }
-        PreviewCell cell = cache.getOrRequest(cellX, cellZ, region);
-        if (cell == null) {
-            return PreviewPalette.placeholderColor();
-        }
-        float shade = 1.0F;
-        if (mode == PreviewMode.RELIEF && !cell.isError()) {
-            PreviewCell west = cache.getCached(cellX - 1, cellZ, region);
-            PreviewCell east = cache.getCached(cellX + 1, cellZ, region);
-            PreviewCell north = cache.getCached(cellX, cellZ - 1, region);
-            PreviewCell south = cache.getCached(cellX, cellZ + 1, region);
-            if (west != null && east != null
-                && north != null
-                && south != null
-                && !west.isError()
-                && !east.isError()
-                && !north.isError()
-                && !south.isError()) {
-                float dx = (west.avgHeight - east.avgHeight) * 0.035F;
-                float dz = (north.avgHeight - south.avgHeight) * 0.035F;
-                shade = clamp(1.0F + dx * 0.75F + dz * 0.55F, 0.72F, 1.28F);
-            }
-        }
-        return PreviewPalette.colorForMode(cell, mode, shade);
     }
 
     private List<UiContextMenu.Item> contextMenuItems(final int cellX, final int cellZ, boolean region) {
         final int blockX;
         final int blockZ;
         if (region) {
-            int centerChunk = chunkMap.regionCenterChunk(cellX);
-            blockX = centerChunk * 16 + 8;
-            blockZ = chunkMap.regionCenterChunk(cellZ) * 16 + 8;
+            blockX = cellX * REGION_SIZE_CHUNKS * 16 + REGION_SIZE_CHUNKS * 8;
+            blockZ = cellZ * REGION_SIZE_CHUNKS * 16 + REGION_SIZE_CHUNKS * 8;
         } else {
             blockX = cellX * 16 + 8;
             blockZ = cellZ * 16 + 8;
@@ -691,157 +1054,192 @@ public class GuiWccPreview extends GuiScreen {
     }
 
     private void recenterToPlayer() {
-        if (createWorldMode || mc == null || mc.thePlayer == null) {
+        if (createWorldMode || view != PreviewView.WORLD || mc == null || mc.thePlayer == null) {
             return;
         }
-        centerChunkX = ((int) Math.floor(mc.thePlayer.posX)) >> 4;
-        centerChunkZ = ((int) Math.floor(mc.thePlayer.posZ)) >> 4;
-        chunkMap.setCenterChunk(centerChunkX, centerChunkZ);
-        hasSelection = false;
-        syncView();
+        int playerChunkX = ((int) Math.floor(mc.thePlayer.posX)) >> 4;
+        int playerChunkZ = ((int) Math.floor(mc.thePlayer.posZ)) >> 4;
+        chunkMap.setViewCenter(playerChunkX + 0.5D, playerChunkZ + 0.5D);
+        syncWorldCameraFromMap();
+        selectedRegionX = Math.floorDiv(playerChunkX, REGION_SIZE_CHUNKS);
+        selectedRegionZ = Math.floorDiv(playerChunkZ, REGION_SIZE_CHUNKS);
+        chunkMap.setSelectedCell(selectedRegionX, selectedRegionZ, true);
+        ensureSelectedRegionStructures();
+        updateInfoText();
+        updateRasterRequest();
     }
 
-    private List<String> describeCell(int cellX, int cellZ, boolean region) {
-        List<String> lines = new ArrayList<String>();
-        if (cache == null) {
-            lines.add(EnumChatFormatting.GRAY + translate("wcc.preview.tooltip.loading"));
-            return lines;
+    private void updateInfoText() {
+        if (infoList == null || width <= 0) {
+            return;
         }
-        PreviewCell cell = cache.getOrRequest(cellX, cellZ, region);
-        int regionSize = chunkMap.getRegionSizeChunks();
-        int minChunkX;
-        int maxChunkX;
-        int minChunkZ;
-        int maxChunkZ;
-        if (region) {
-            minChunkX = cellX * regionSize;
-            maxChunkX = minChunkX + regionSize - 1;
-            minChunkZ = cellZ * regionSize;
-            maxChunkZ = minChunkZ + regionSize - 1;
-            int minBlockX = minChunkX * 16;
-            int maxBlockX = maxChunkX * 16 + 15;
-            int minBlockZ = minChunkZ * 16;
-            int maxBlockZ = maxChunkZ * 16 + 15;
-            lines.add(EnumChatFormatting.AQUA + translate("wcc.preview.tooltip.region", cellX, cellZ));
+        List<String> lines = new ArrayList<String>();
+        boolean cellPending = false;
+        if (view == PreviewView.WORLD) {
             lines.add(
-                EnumChatFormatting.GRAY
-                    + translate("wcc.preview.tooltip.region_chunks", minChunkX, maxChunkX, minChunkZ, maxChunkZ));
-            lines.add(
-                EnumChatFormatting.DARK_GRAY
-                    + translate("wcc.preview.tooltip.blocks", minBlockX, maxBlockX, minBlockZ, maxBlockZ));
-        } else {
-            minChunkX = cellX;
-            maxChunkX = cellX;
-            minChunkZ = cellZ;
-            maxChunkZ = cellZ;
-            lines.add(EnumChatFormatting.AQUA + translate("wcc.preview.tooltip.chunk", cellX, cellZ));
+                EnumChatFormatting.AQUA + translate(
+                    "wcc.preview.info.region",
+                    Integer.valueOf(selectedRegionX),
+                    Integer.valueOf(selectedRegionZ)));
+            int minChunkX = selectedRegionX * REGION_SIZE_CHUNKS;
+            int minChunkZ = selectedRegionZ * REGION_SIZE_CHUNKS;
             lines.add(
                 EnumChatFormatting.GRAY + translate(
-                    "wcc.preview.tooltip.blocks",
-                    cellX * 16,
-                    cellX * 16 + 15,
-                    cellZ * 16,
-                    cellZ * 16 + 15));
+                    "wcc.preview.info.region_chunks",
+                    Integer.valueOf(minChunkX),
+                    Integer.valueOf(minChunkX + REGION_SIZE_CHUNKS - 1),
+                    Integer.valueOf(minChunkZ),
+                    Integer.valueOf(minChunkZ + REGION_SIZE_CHUNKS - 1)));
+            PreviewCell cell = engine == null ? null : engine.getOrRequest(selectedRegionX, selectedRegionZ, true);
+            if (cell == null) {
+                cellPending = true;
+            }
+            appendCellDetails(lines, cell);
+            appendRegionStructures(lines);
+        } else {
+            lines.add(
+                EnumChatFormatting.AQUA + translate(
+                    "wcc.preview.info.chunk",
+                    Integer.valueOf(selectedChunkX),
+                    Integer.valueOf(selectedChunkZ)));
+            lines.add(
+                EnumChatFormatting.GRAY + translate(
+                    "wcc.preview.info.blocks",
+                    Integer.valueOf(selectedChunkX * 16),
+                    Integer.valueOf(selectedChunkX * 16 + 15),
+                    Integer.valueOf(selectedChunkZ * 16),
+                    Integer.valueOf(selectedChunkZ * 16 + 15)));
+            PreviewCell cell = engine == null ? null : engine.getOrRequest(selectedChunkX, selectedChunkZ, false);
+            if (cell == null) {
+                cellPending = true;
+            }
+            appendCellDetails(lines, cell);
+            appendChunkStructures(lines);
         }
-        if (cell == null) {
-            lines.add(EnumChatFormatting.GRAY + translate("wcc.preview.tooltip.loading"));
-            return lines;
-        }
-        if (cell.isError()) {
-            lines.add(EnumChatFormatting.RED + translate("wcc.preview.tooltip.error", cell.error));
-            return lines;
+        if (engine != null && engine.isRasterGenerating()) {
+            lines.add(
+                EnumChatFormatting.YELLOW
+                    + translate("wcc.preview.info.generating", Integer.valueOf(engine.getRasterProgressPercent())));
+        } else if (cellPending) {
+            lines.add(EnumChatFormatting.GRAY + translate("wcc.preview.info.loading"));
         }
         lines.add(
-            EnumChatFormatting.GRAY
-                + translate("wcc.preview.tooltip.kind", translate(kindLabelKey(cell.dominantKind))));
-        lines.add(EnumChatFormatting.YELLOW + biomeSummary(cell));
+            EnumChatFormatting.DARK_GRAY
+                + translate("wcc.preview.info.footer", Long.toString(activeSeed), activeProviderLabel));
+        setInfoLines(lines);
+    }
 
+    private void appendCellDetails(List<String> lines, PreviewCell cell) {
+        if (cell == null) {
+            return;
+        }
+        if (cell.isError()) {
+            lines.add(EnumChatFormatting.RED + translate("wcc.preview.info.error", cell.error));
+            return;
+        }
+        lines.add(
+            EnumChatFormatting.GRAY + translate("wcc.preview.info.kind", translate(kindLabelKey(cell.dominantKind))));
+        lines.add(EnumChatFormatting.YELLOW + biomeSummary(cell));
+        String band = translate("wcc.band." + ClimateBands.temperatureBand(cell.avgTemperature));
         if (cell.spansTemperature()) {
-            String bandRange = translate("wcc.band." + ClimateBands.temperatureBand(cell.minTemperature)) + " .. "
-                + translate("wcc.band." + ClimateBands.temperatureBand(cell.maxTemperature));
             lines.add(
                 EnumChatFormatting.GOLD + translate(
-                    "wcc.preview.tooltip.temperature_avg",
+                    "wcc.preview.info.temp_range",
                     fmt3(cell.avgTemperature),
                     fmt3(cell.minTemperature),
                     fmt3(cell.maxTemperature),
-                    bandRange));
+                    band));
         } else {
-            lines.add(
-                EnumChatFormatting.GOLD + translate(
-                    "wcc.preview.tooltip.temperature",
-                    fmt3(cell.avgTemperature),
-                    translate("wcc.band." + ClimateBands.temperatureBand(cell.avgTemperature))));
+            lines.add(EnumChatFormatting.GOLD + translate("wcc.preview.info.temp", fmt3(cell.avgTemperature), band));
         }
-        if (cell.spansHumidity()) {
-            lines.add(
-                EnumChatFormatting.DARK_AQUA + translate(
-                    "wcc.preview.tooltip.humidity_avg",
-                    fmt3(cell.avgHumidity),
-                    fmt3(cell.minHumidity),
-                    fmt3(cell.maxHumidity)));
-        } else {
-            lines.add(EnumChatFormatting.DARK_AQUA + translate("wcc.preview.tooltip.humidity", fmt3(cell.avgHumidity)));
-        }
+        lines.add(EnumChatFormatting.DARK_AQUA + translate("wcc.preview.info.humidity", fmt3(cell.avgHumidity)));
         if (cell.spansHeight()) {
             lines.add(
                 EnumChatFormatting.AQUA + translate(
-                    "wcc.preview.tooltip.height_avg",
+                    "wcc.preview.info.height_range",
                     fmt1(cell.avgHeight),
                     fmt1(cell.minHeight),
                     fmt1(cell.maxHeight)));
         } else {
-            lines.add(EnumChatFormatting.AQUA + translate("wcc.preview.tooltip.height", fmt1(cell.avgHeight)));
+            lines.add(EnumChatFormatting.AQUA + translate("wcc.preview.info.height", fmt1(cell.avgHeight)));
         }
         if (cell.avgHeight < cell.seaLevel) {
             float avgDepth = cell.seaLevel - cell.avgHeight;
             float maxDepth = Math.max(avgDepth, cell.seaLevel - cell.minHeight);
             lines.add(
-                EnumChatFormatting.DARK_AQUA + translate(
-                    "wcc.preview.tooltip.depth",
-                    fmt1(avgDepth),
-                    fmt1(maxDepth),
-                    Integer.toString(cell.seaLevel)));
+                EnumChatFormatting.DARK_AQUA + translate("wcc.preview.info.depth", fmt1(avgDepth), fmt1(maxDepth)));
         }
-        List<PreviewStructure> cellStructures = new ArrayList<PreviewStructure>();
-        for (PreviewStructure structure : structures) {
-            if (structure.getChunkX() >= minChunkX && structure.getChunkX() <= maxChunkX
-                && structure.getChunkZ() >= minChunkZ
-                && structure.getChunkZ() <= maxChunkZ) {
-                cellStructures.add(structure);
-            }
-        }
-        if (!cellStructures.isEmpty()) {
-            int shown = Math.min(5, cellStructures.size());
-            for (int i = 0; i < shown; i++) {
-                PreviewStructure structure = cellStructures.get(i);
-                lines.add(
-                    EnumChatFormatting.GOLD + translate(
-                        "wcc.preview.tooltip.structure",
-                        structureName(structure),
-                        Integer.valueOf(structure.getChunkX()),
-                        Integer.valueOf(structure.getChunkZ()),
-                        Integer.valueOf(structure.getBlockX()),
-                        Integer.valueOf(structure.getBlockZ())));
-            }
-            if (cellStructures.size() > shown) {
-                lines.add(
-                    EnumChatFormatting.GOLD + translate(
-                        "wcc.preview.tooltip.structure_more",
-                        Integer.valueOf(cellStructures.size() - shown)));
-            }
-        }
-        lines.add(
-            EnumChatFormatting.DARK_GRAY
-                + translate("wcc.preview.tooltip.samples", Integer.toString(cell.sampleCount), activeProviderLabel));
-        if (cell.sampleCount > 1 || cell.spansTemperature() || cell.spansHeight()) {
-            lines.add(EnumChatFormatting.DARK_GRAY + translate("wcc.preview.tooltip.aggregate"));
-        }
-        return lines;
     }
 
-    private static String structureName(PreviewStructure structure) {
-        String key = "wcc.preview.struct." + structure.getTypeId();
+    private void appendRegionStructures(List<String> lines) {
+        if (!showStructures || structureSource == null) {
+            return;
+        }
+        long targetKey = regionKey(targetStructureRegionX(), targetStructureRegionZ());
+        if (!currentStructuresReady || currentStructureKey != targetKey) {
+            return;
+        }
+        Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+        for (String type : STRUCTURE_TYPES) {
+            counts.put(type, Integer.valueOf(0));
+        }
+        int otherCount = 0;
+        for (PreviewStructure structure : currentStructures) {
+            if (!isStructureTypeEnabled(structure.getTypeId())) {
+                continue;
+            }
+            Integer count = counts.get(structure.getTypeId());
+            if (count != null) {
+                counts.put(structure.getTypeId(), Integer.valueOf(count.intValue() + 1));
+            } else {
+                otherCount++;
+            }
+        }
+        List<String> parts = new ArrayList<String>();
+        for (String type : STRUCTURE_TYPES) {
+            int count = counts.get(type)
+                .intValue();
+            if (count > 0) {
+                parts.add(structureName(type) + (count > 1 ? " x" + count : ""));
+            }
+        }
+        if (otherCount > 0) {
+            parts.add(structureName("structure") + (otherCount > 1 ? " x" + otherCount : ""));
+        }
+        String joined = parts.isEmpty() ? translate("wcc.preview.info.structures_none") : joinParts(parts);
+        lines.add(EnumChatFormatting.GOLD + translate("wcc.preview.info.structures", joined));
+    }
+
+    private void appendChunkStructures(List<String> lines) {
+        if (!showStructures || structureSource == null || !currentStructuresReady) {
+            return;
+        }
+        List<PreviewStructure> chunkStructures = new ArrayList<PreviewStructure>();
+        for (PreviewStructure structure : currentStructures) {
+            if (structure.getChunkX() == selectedChunkX && structure.getChunkZ() == selectedChunkZ
+                && isStructureTypeEnabled(structure.getTypeId())) {
+                chunkStructures.add(structure);
+            }
+        }
+        int shown = Math.min(3, chunkStructures.size());
+        for (int i = 0; i < shown; i++) {
+            PreviewStructure structure = chunkStructures.get(i);
+            lines.add(
+                EnumChatFormatting.GOLD + translate(
+                    "wcc.preview.info.structure",
+                    structureName(structure.getTypeId()),
+                    Integer.valueOf(structure.getBlockX()),
+                    Integer.valueOf(structure.getBlockZ())));
+        }
+        if (chunkStructures.size() > shown) {
+            lines.add(
+                EnumChatFormatting.GOLD
+                    + translate("wcc.preview.info.structure_more", Integer.valueOf(chunkStructures.size() - shown)));
+        }
+    }
+
+    private static String structureName(String typeId) {
+        String key = "wcc.preview.struct." + typeId;
         String translated = translate(key);
         if (translated == null || translated.equals(key)) {
             return translate("wcc.preview.struct.structure");
@@ -849,7 +1247,7 @@ public class GuiWccPreview extends GuiScreen {
         return translated;
     }
 
-    private static String speciesJoin(List<String> values) {
+    private static String joinParts(List<String> values) {
         StringBuilder builder = new StringBuilder();
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
@@ -862,10 +1260,10 @@ public class GuiWccPreview extends GuiScreen {
 
     private String biomeSummary(PreviewCell cell) {
         if (cell.biomes.isEmpty()) {
-            return translate("wcc.preview.tooltip.biome", "Unknown");
+            return translate("wcc.preview.info.biome", "Unknown");
         }
         List<String> parts = new ArrayList<String>();
-        int limit = Math.min(4, cell.biomes.size());
+        int limit = Math.min(3, cell.biomes.size());
         for (int i = 0; i < limit; i++) {
             PreviewCell.BiomeShare share = cell.biomes.get(i);
             String name = biomeName(share.biome);
@@ -874,11 +1272,11 @@ public class GuiWccPreview extends GuiScreen {
         if (cell.biomes.size() > limit) {
             parts.add("+" + (cell.biomes.size() - limit));
         }
-        String joined = speciesJoin(parts);
+        String joined = joinParts(parts);
         if (cell.biomes.size() > 1) {
-            return translate("wcc.preview.tooltip.biomes", joined);
+            return translate("wcc.preview.info.biomes", joined);
         }
-        return translate("wcc.preview.tooltip.biome", joined);
+        return translate("wcc.preview.info.biome", joined);
     }
 
     private static String biomeName(net.minecraft.world.biome.BiomeGenBase biome) {
@@ -913,75 +1311,8 @@ public class GuiWccPreview extends GuiScreen {
         return String.format(Locale.ROOT, "%.1f", value);
     }
 
-    private static float clamp(float value, float min, float max) {
-        return value < min ? min : (value > max ? max : value);
-    }
-
-    private void updateInfoText() {
-        if (infoList == null || width <= 0) {
-            return;
-        }
-        List<String> lines = new ArrayList<String>();
-        if (chunkMap.isHovering()) {
-            lines.addAll(describeCell(hoveredCellX, hoveredCellZ, hoveredIsRegion));
-        } else if (hasSelection) {
-            lines.addAll(describeCell(selectedCellX, selectedCellZ, selectedIsRegion));
-        } else {
-            boolean region = chunkMap.isRegionView();
-            int cellX = region ? Math.floorDiv(chunkMap.getCenterChunkX(), chunkMap.getRegionSizeChunks())
-                : chunkMap.getCenterChunkX();
-            int cellZ = region ? Math.floorDiv(chunkMap.getCenterChunkZ(), chunkMap.getRegionSizeChunks())
-                : chunkMap.getCenterChunkZ();
-            lines.addAll(describeCell(cellX, cellZ, region));
-        }
-        if (cache != null) {
-            int pending = cache.getPendingCount();
-            if (pending > 0) {
-                lines.add(EnumChatFormatting.YELLOW + translate("wcc.preview.info.pending", Integer.toString(pending)));
-            } else {
-                lines.add(EnumChatFormatting.GREEN + translate("wcc.preview.info.ready"));
-            }
-        }
-        lines.add(EnumChatFormatting.GRAY + translate("wcc.preview.info.provider", activeProviderLabel));
-        int visibleChunksX = Math.max(1, (int) Math.ceil(chunkMap.getVisibleChunkWidth()));
-        int visibleChunksZ = Math.max(1, (int) Math.ceil(chunkMap.getVisibleChunkHeight()));
-        if (chunkMap.isRegionView()) {
-            int regionSize = chunkMap.getRegionSizeChunks();
-            int visibleRegionsX = Math.max(1, (int) Math.ceil(visibleChunksX / (double) regionSize));
-            int visibleRegionsZ = Math.max(1, (int) Math.ceil(visibleChunksZ / (double) regionSize));
-            lines.add(
-                EnumChatFormatting.GRAY + translate(
-                    "wcc.preview.info.view_regions",
-                    Integer.toString(visibleRegionsX),
-                    Integer.toString(visibleRegionsZ)));
-        } else {
-            lines.add(
-                EnumChatFormatting.GRAY + translate(
-                    "wcc.preview.info.view_chunks",
-                    Integer.toString(visibleChunksX),
-                    Integer.toString(visibleChunksZ)));
-        }
-        lines.add(EnumChatFormatting.GRAY + translate("wcc.preview.info.zoom", formatZoom(chunkMap.getZoom())));
-        lines.add(EnumChatFormatting.GRAY + translate("wcc.preview.info.seed", Long.toString(activeSeed)));
-        if (hasSelection) {
-            if (selectedIsRegion) {
-                lines.add(
-                    EnumChatFormatting.YELLOW
-                        + translate("wcc.preview.info.selected_region", selectedCellX, selectedCellZ));
-            } else {
-                lines.add(
-                    EnumChatFormatting.YELLOW
-                        + translate("wcc.preview.info.selected_chunk", selectedCellX, selectedCellZ));
-            }
-        }
-        lines.add(
-            EnumChatFormatting.DARK_GRAY
-                + translate(createWorldMode ? "wcc.preview.info.controls_create" : "wcc.preview.info.controls"));
-        setInfoLines(lines);
-    }
-
     private void setInfoLines(List<String> rawLines) {
-        int wrapWidth = Math.max(40, infoList.width);
+        int wrapWidth = Math.max(30, infoList.width - 4);
         List<UiComponent> rows = new ArrayList<UiComponent>();
         for (String raw : rawLines) {
             if (raw == null) {
@@ -1007,49 +1338,40 @@ public class GuiWccPreview extends GuiScreen {
         infoList.setChildren(rows);
     }
 
-    private static String formatZoom(float zoom) {
-        String text = String.format(Locale.ROOT, "%.4f", zoom);
-        while (text.endsWith("0")) {
-            text = text.substring(0, text.length() - 1);
+    private void syncWorldView() {
+        if (view != PreviewView.WORLD) {
+            return;
         }
-        if (text.endsWith(".")) {
-            text = text.substring(0, text.length() - 1);
-        }
-        return text;
-    }
-
-    private void syncView() {
-        int newCenterX = chunkMap.getCenterChunkX();
-        int newCenterZ = chunkMap.getCenterChunkZ();
-        boolean moved = newCenterX != centerChunkX || newCenterZ != centerChunkZ;
-        centerChunkX = newCenterX;
-        centerChunkZ = newCenterZ;
-        if (cache != null && moved && cache.getPendingCount() > 512) {
-            cache.clearPending();
-            chunkMap.invalidate();
-        }
-        updateBreadcrumb();
-        ensureStructures();
-        updateInfoText();
+        syncWorldCameraFromMap();
+        updateRasterRequest();
     }
 
     private void zoomAt(int steps, int mouseX, int mouseY) {
+        if (view != PreviewView.WORLD) {
+            return;
+        }
         if (chunkMap.zoomBy(steps, mouseX, mouseY)) {
-            syncView();
+            syncWorldView();
         }
     }
 
     private void zoomCentered(int steps) {
+        if (view != PreviewView.WORLD) {
+            return;
+        }
         if (chunkMap.zoomBy(steps)) {
-            syncView();
+            syncWorldView();
         }
     }
 
     private void pan(int directionX, int directionZ) {
+        if (view != PreviewView.WORLD) {
+            return;
+        }
         double stepX = Math.max(1.0D, Math.round(chunkMap.getVisibleChunkWidth() / 8.0D));
         double stepZ = Math.max(1.0D, Math.round(chunkMap.getVisibleChunkHeight() / 8.0D));
         chunkMap.panChunks(directionX * stepX, directionZ * stepZ);
-        syncView();
+        syncWorldView();
     }
 
     @Override
@@ -1058,23 +1380,17 @@ public class GuiWccPreview extends GuiScreen {
         infoList.tick();
         chunkMap.tick();
         applyPendingStructureResult();
-        boolean hoverNow = chunkMap.isHovering();
-        if (hoverNow != lastHoverState) {
-            lastHoverState = hoverNow;
-            updateInfoText();
-        }
-        if (cache != null) {
-            if (cache.consumeDirty()) {
-                dataRefreshPending = true;
+        if (engine != null) {
+            boolean dirty = engine.consumeDirty();
+            int progress = engine.isRasterGenerating() ? engine.getRasterProgressPercent() : -1;
+            if (progress != lastRasterProgress) {
+                lastRasterProgress = progress;
+                dirty = true;
             }
-            long now = System.currentTimeMillis();
-            if (dataRefreshPending
-                && (cache.getPendingCount() == 0 || now - lastDataRefreshMs >= REFRESH_INTERVAL_MS)) {
-                dataRefreshPending = false;
-                lastDataRefreshMs = now;
-                chunkMap.invalidate();
+            if (dirty) {
                 updateInfoText();
             }
+            updateRasterRequest();
         }
     }
 
@@ -1083,17 +1399,35 @@ public class GuiWccPreview extends GuiScreen {
         background.render(mouseX, mouseY);
         breadcrumb.render(mouseX, mouseY);
         leftPanel.render(mouseX, mouseY);
+        chunkMap.render(mouseX, mouseY);
+        if (engine != null && visibleRasterLayer() == null && !chunkMap.isContextMenuOpen()) {
+            int centerX = chunkMap.x + chunkMap.width / 2;
+            int centerY = chunkMap.y + chunkMap.height / 2;
+            Gui.drawRect(chunkMap.x + 8, centerY - 10, chunkMap.x + chunkMap.width - 8, centerY + 10, 0xB0000000);
+            String message = translate(
+                "wcc.preview.info.generating",
+                Integer.valueOf(engine.getRasterProgressPercent()));
+            drawCenteredString(fontRendererObj, message, centerX, centerY - 4, UiTheme.TEXT);
+        }
         zoomOutButton.render(mouseX, mouseY);
         zoomInButton.render(mouseX, mouseY);
         centerButton.render(mouseX, mouseY);
+        backButton.render(mouseX, mouseY);
         closeButton.render(mouseX, mouseY);
-        chunkMap.render(mouseX, mouseY);
     }
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) {
+        if (chunkMap.isContextMenuOpen()) {
+            if (chunkMap.mouseClicked(mouseX, mouseY, mouseButton)) {
+                return;
+            }
+        }
         if (createWorldMode && !seedField.contains(mouseX, mouseY)) {
             seedField.setFocused(false);
+        }
+        if (breadcrumb.mouseClicked(mouseX, mouseY, mouseButton)) {
+            return;
         }
         if (chunkMap.mouseClicked(mouseX, mouseY, mouseButton)) {
             return;
@@ -1104,6 +1438,7 @@ public class GuiWccPreview extends GuiScreen {
         if (zoomOutButton.mouseClicked(mouseX, mouseY, mouseButton)
             || zoomInButton.mouseClicked(mouseX, mouseY, mouseButton)
             || centerButton.mouseClicked(mouseX, mouseY, mouseButton)
+            || backButton.mouseClicked(mouseX, mouseY, mouseButton)
             || closeButton.mouseClicked(mouseX, mouseY, mouseButton)) {
             return;
         }
@@ -1116,6 +1451,7 @@ public class GuiWccPreview extends GuiScreen {
         zoomOutButton.mouseReleased(mouseX, mouseY, button);
         zoomInButton.mouseReleased(mouseX, mouseY, button);
         centerButton.mouseReleased(mouseX, mouseY, button);
+        backButton.mouseReleased(mouseX, mouseY, button);
         closeButton.mouseReleased(mouseX, mouseY, button);
         chunkMap.mouseReleased(mouseX, mouseY, button);
         super.mouseMovedOrUp(mouseX, mouseY, button);
@@ -1134,7 +1470,7 @@ public class GuiWccPreview extends GuiScreen {
             infoList.mouseScrolled(wheel > 0 ? 1 : -1);
             return;
         }
-        if (chunkMap.contains(mouseX, mouseY)) {
+        if (view == PreviewView.WORLD && chunkMap.contains(mouseX, mouseY)) {
             zoomAt(Integer.signum(wheel), mouseX, mouseY);
         }
     }
@@ -1151,6 +1487,10 @@ public class GuiWccPreview extends GuiScreen {
                 seedField.setFocused(false);
                 return;
             }
+            if (view == PreviewView.REGION) {
+                showWorldMap();
+                return;
+            }
             closeScreen();
             return;
         }
@@ -1165,6 +1505,9 @@ public class GuiWccPreview extends GuiScreen {
                 regenerateFromSeed();
                 return;
             }
+        }
+        if (view != PreviewView.WORLD) {
+            return;
         }
         switch (keyCode) {
             case Keyboard.KEY_LEFT:

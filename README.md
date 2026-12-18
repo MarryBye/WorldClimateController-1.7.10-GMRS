@@ -91,26 +91,36 @@ descriptor for the same biome.
 - `/wcc_preview <blockX> <blockZ>` opens it centered on that block position.
 
 The responsive MBUI map has four modes: **Relief** (shaded hypsometric terrain and ocean floor), **Temperatures** (WCC
-raw climate gradient), **Heights** (banded elevation map) and **Biomes** (biome and water-depth colors). At far zoom a
-cell is an 8x8-chunk region; zooming in past the detail threshold subdivides every region into chunk cells and only then
-draws the chunk grid. Tooltips and the left details panel switch between region and chunk context, listing coordinates
-and block bounds, biome shares, average temperature/humidity/height with min/max ranges when the cell spans multiple
-values, ocean depth, region kind, sample count and data source. Right-click opens the context menu with **Copy
-coordinates** and **Teleport**, or click outside to close it; WASD/arrows pan; the mouse wheel and Zoom out/in buttons
-change the scale; Center player returns to you. The preview is generated asynchronously on a background worker so
-panning and zooming stay responsive.
+raw climate gradient), **Heights** (banded elevation map) and **Biomes** (biome and water-depth colors). It has two
+separate views built from fixed-resolution world-anchored rasters generated asynchronously by a background worker, so
+terrain quality does not depend on zoom:
+
+- **World map** shows the normal terrain raster without structure markers. Zoom only changes the view scale and what
+  region is under the cursor; cells are always 8x8-chunk regions. A single click selects a region and shows concise info
+  in the left panel (chunk bounds, type, biome shares, average temperature/humidity/height with compact ranges when the
+  cell spans values, ocean depth, and the structures present when structure scanning is enabled). Double-clicking a
+  region opens its region map. WASD/arrows pan, the mouse wheel or Zoom out/in buttons zoom, and Center player returns
+  to you.
+- **Region map** opens one 8x8-chunk region fitted to the map area, draws the chunk grid, overlays colored structure
+  markers and lets you click chunks to select them and view their concise info. The **Structures** switch enables or
+  disables structure scanning/markers/info entirely; while enabled, check rows choose which structure types are shown.
+  Back, the clickable **World map** breadcrumb segment, or Escape returns to the world map.
+
+Hover tooltips are disabled on the map component via its tooltip flag; info is shown only for the selected cell, which is
+highlighted with a square. Right-click opens the context menu with **Copy coordinates** and **Teleport**, or click
+outside to close it. Create-world mode adds seed text/random/generate controls and an Apply & Back button.
 
 ### Preview data providers
 
 Terrain mods can register a `PreviewDataProvider` with `PreviewRegistry` from the public `api` package. Providers map a
 seed to a `PreviewDataSource` that samples columns (`BiomeGenBase`, surface height and region kind) and supplies the sea
 level; WCC combines those columns with its own climate temperature/humidity samples. A source may also implement
-`PreviewStructureSource` to return `PreviewStructure` markers for the visible chunk range; WCC scans them on a
-background thread, overlays colored markers on the map and lists structures in region/chunk tooltips. The registry also
-selects a provider by world type name and passes an opaque server context token for `/wcc_preview`. RWG registers its
-provider this way (including Aqua shipwrecks/ruins/monuments and RWG villages/temples) and opens the same screen from its
-create-world **Preview** button. When no provider handles a world type, WCC uses a standalone fallback built from its
-climate map and vanilla/WCC descriptor biome data.
+`PreviewStructureSource` to return `PreviewStructure` entries for a chunk range; WCC scans the selected region on a
+cancellable background thread, lists its structures in region info and overlays colored markers in the region map. The
+registry also selects a provider by world type name and passes an opaque server context token for `/wcc_preview`. RWG
+registers its provider this way (including Aqua shipwrecks/ruins/monuments and RWG villages/temples) and opens the same
+screen from its create-world **Preview** button. When no provider handles a world type, WCC uses a standalone fallback
+built from its climate map and vanilla/WCC descriptor biome data.
 
 ## License
 
