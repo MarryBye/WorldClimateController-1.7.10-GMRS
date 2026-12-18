@@ -1,0 +1,30 @@
+config.worldclimatecontroller.title=World Climate Controller
+config.worldclimatecontroller.category.climate=Климат
+config.worldclimatecontroller.climateVariation=Вариативность климата
+config.worldclimatecontroller.climateVariation.tooltip=Масштаб частоты климатических зон от 0 (масштаб 26.4) до 100 (вдвое разнообразнее).
+config.worldclimatecontroller.debugLogging=Отладочный лог
+config.worldclimatecontroller.debugLogging.tooltip=Писать диагностические сообщения WCC в лог.
+
+wcc.band.0=Ледяная
+wcc.band.1=Холодная
+wcc.band.2=Умеренная
+wcc.band.3=Тёплая
+wcc.band.4=Жаркая
+
+wcc.command.player_only=Эту команду можно использовать только игроку.
+wcc.map.title=Карта климата
+wcc.map.center_chunk=Центральный чанк: %s, %s
+wcc.map.close=Закрыть
+wcc.map.center=К игроку
+wcc.map.tooltip.chunk=Чанк %s, %s
+wcc.map.tooltip.block=Центр блока: %s, %s
+wcc.map.tooltip.temperature=Температура: %s
+wcc.map.tooltip.band=Зона: %s
+wcc.map.tooltip.humidity=Влажность: %s
+wcc.map.info.chunk=Чанк: %s, %s
+wcc.map.info.block=Центр блока: %s, %s
+wcc.map.info.temperature=Температура: %s
+wcc.map.info.band=Зона: %s
+wcc.map.info.humidity=Влажность: %s
+wcc.map.info.selected=Выбран: %s, %s
+wcc.map.info.controls=Наведите на квадратик, чтобы увидеть температуру чанка. Клик выбирает чанк. WASD / стрелки двигают карту, колесо мыши прокручивает, «К игроку» возвращает к вам.

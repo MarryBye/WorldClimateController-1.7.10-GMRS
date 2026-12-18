@@ -1,0 +1,26 @@
+package com.marrybye.worldclimatecontroller;
+
+import com.marrybye.worldclimatecontroller.common.command.WccClimateCommand;
+import com.marrybye.worldclimatecontroller.network.WccNetwork;
+
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPostInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartingEvent;
+
+public class CommonProxy {
+
+    public void preInit(FMLPreInitializationEvent event) {
+        WccNetwork.init();
+    }
+
+    public void init(FMLInitializationEvent event) {}
+
+    public void postInit(FMLPostInitializationEvent event) {}
+
+    public void serverStarting(FMLServerStartingEvent event) {
+        event.registerServerCommand(new WccClimateCommand());
+    }
+
+    public void openClimateMap(long seed, int chunkX, int chunkZ) {}
+}

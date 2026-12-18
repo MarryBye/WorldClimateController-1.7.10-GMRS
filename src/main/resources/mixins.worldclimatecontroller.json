@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8.5-GTNH",
+  "package": "com.marrybye.worldclimatecontroller.mixins",
+  "refmap": "mixins.worldclimatecontroller.refmap.json",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "MixinGenLayer",
+    "MixinWorld"
+  ],
+  "client": [
+    "client.MixinWorldChunkManager"
+  ],
+  "server": []
+}

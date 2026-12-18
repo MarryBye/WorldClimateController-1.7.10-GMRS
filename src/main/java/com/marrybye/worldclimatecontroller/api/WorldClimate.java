@@ -1,0 +1,217 @@
+package com.marrybye.worldclimatecontroller.api;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.World;
+
+import com.marrybye.worldclimatecontroller.Config;
+
+/**
+ * Public entry point for WCC's climate map and authoritative world temperature.
+ *
+ * <p>
+ * Everything else in the modpack (RWG, Aqua Acrobatics, Snowfall, Neorism and WCC's own placement engine) queries
+ * temperature, humidity, bands, snow and freezing through this class instead of reimplementing climate formulas.
+ */
+public final class WorldClimate {
+
+    private static final int CACHE_LIMIT = 16;
+    private static final float ALTITUDE_LAPSE_PER_BLOCK = 0.006F;
+    private static final int ALTITUDE_REFERENCE_Y = 64;
+
+    private static final Map<Long, WorldClimate> CACHE = Collections
+        .synchronizedMap(new LinkedHashMap<Long, WorldClimate>(32, 0.75F, true) {
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, WorldClimate> eldest) {
+                return size() > CACHE_LIMIT;
+            }
+        });
+
+    private static final List<TemperatureModifier> MODIFIERS = new CopyOnWriteArrayList<TemperatureModifier>();
+    private static final List<ClientTemperatureModifier> CLIENT_MODIFIERS = new CopyOnWriteArrayList<ClientTemperatureModifier>();
+
+    private final long seed;
+    private final int variation;
+    private final ClimateModel model;
+
+    private WorldClimate(long seed, int variation) {
+        this.seed = seed;
+        this.variation = Math.max(0, Math.min(100, variation));
+        this.model = new ClimateModel(seed, this.variation);
+    }
+
+    public static WorldClimate forSeed(long seed) {
+        return forSeed(seed, Config.climateVariation);
+    }
+
+    public static WorldClimate forSeed(long seed, int variation) {
+        int safeVariation = Math.max(0, Math.min(100, variation));
+        long cacheKey = seed ^ ((long) safeVariation << 56);
+        synchronized (CACHE) {
+            WorldClimate existing = CACHE.get(cacheKey);
+            if (existing != null && existing.seed == seed && existing.variation == safeVariation) {
+                return existing;
+            }
+            WorldClimate created = new WorldClimate(seed, safeVariation);
+            CACHE.put(cacheKey, created);
+            return created;
+        }
+    }
+
+    public static WorldClimate forWorld(World world) {
+        return forSeed(worldSeed(world));
+    }
+
+    public static long worldSeed(World world) {
+        if (world == null) {
+            return 0L;
+        }
+        try {
+            if (world.getWorldInfo() != null) {
+                return world.getWorldInfo()
+                    .getSeed();
+            }
+        } catch (Throwable ignored) {}
+        try {
+            return world.getSeed();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    public long getSeed() {
+        return seed;
+    }
+
+    public int getVariation() {
+        return variation;
+    }
+
+    public ClimateModel getModel() {
+        return model;
+    }
+
+    public float getTemperature(int blockX, int blockZ) {
+        return model.getTemperature(blockX, blockZ);
+    }
+
+    public float getHumidity(int blockX, int blockZ) {
+        return model.getHumidity(blockX, blockZ);
+    }
+
+    public int getTemperatureBand(int blockX, int blockZ) {
+        return ClimateBands.temperatureBand(model.getTemperature(blockX, blockZ));
+    }
+
+    public int getHumidityBand(int blockX, int blockZ) {
+        return ClimateBands.humidityBand(model.getHumidity(blockX, blockZ));
+    }
+
+    public ClimateSample sample(int blockX, int blockZ) {
+        float[] out = new float[2];
+        model.sampleClimate(blockX, blockZ, out);
+        return new ClimateSample(blockX, blockZ, out[0], out[1]);
+    }
+
+    /** Raw climate temperature adjusted for altitude (above y=64), without world modifiers. */
+    public float getTemperatureAtHeight(int blockX, int blockY, int blockZ) {
+        float temperature = model.getTemperature(blockX, blockZ);
+        if (blockY > ALTITUDE_REFERENCE_Y) {
+            temperature -= (blockY - ALTITUDE_REFERENCE_Y) * ALTITUDE_LAPSE_PER_BLOCK;
+        }
+        return clamp(temperature);
+    }
+
+    public void sampleClimate(int blockX, int blockZ, float[] out) {
+        model.sampleClimate(blockX, blockZ, out);
+    }
+
+    // ---------------------------------------------------------------------
+    // World temperature, modifiers, snow and freezing
+    // ---------------------------------------------------------------------
+
+    public static void registerModifier(TemperatureModifier modifier) {
+        if (modifier != null) {
+            MODIFIERS.add(modifier);
+        }
+    }
+
+    public static void registerClientModifier(ClientTemperatureModifier modifier) {
+        if (modifier != null) {
+            CLIENT_MODIFIERS.add(modifier);
+        }
+    }
+
+    public static float clientTemperatureAtHeight(float temperature, int height) {
+        float result = temperature;
+        for (ClientTemperatureModifier modifier : CLIENT_MODIFIERS) {
+            try {
+                result = modifier.modifyTemperature(result, height);
+            } catch (Throwable ignored) {}
+        }
+        return result;
+    }
+
+    public static List<TemperatureModifier> getModifiers() {
+        return Collections.unmodifiableList(new ArrayList<TemperatureModifier>(MODIFIERS));
+    }
+
+    /** Authoritative raw climate temperature at a world position, including registered modifiers. */
+    public static float temperatureAt(World world, int blockX, int blockY, int blockZ) {
+        if (world == null) {
+            return 0.0F;
+        }
+        WorldClimate climate = forWorld(world);
+        float temperature = climate.getTemperatureAtHeight(blockX, blockY, blockZ);
+        for (TemperatureModifier modifier : MODIFIERS) {
+            try {
+                temperature = modifier.modifyTemperature(world, blockX, blockY, blockZ, temperature);
+            } catch (Throwable ignored) {}
+        }
+        return clamp(temperature);
+    }
+
+    public static float temperatureAtHeight(World world, int blockX, int blockY, int blockZ) {
+        return temperatureAt(world, blockX, blockY, blockZ);
+    }
+
+    public static float temperatureAt(IBlockAccess access, World knownWorld, int blockX, int blockY, int blockZ) {
+        World world = access instanceof World ? (World) access : knownWorld;
+        return temperatureAt(world, blockX, blockY, blockZ);
+    }
+
+    public static int bandAt(World world, int blockX, int blockZ) {
+        return forWorld(world).getTemperatureBand(blockX, blockZ);
+    }
+
+    public static boolean isOverworldClimate(World world) {
+        return world != null && world.provider != null && world.provider.dimensionId == 0 && !world.provider.hasNoSky;
+    }
+
+    /** WCC's single snow decision for worldgen, weather and seasonal overlays. */
+    public static boolean isSnowyAt(World world, int blockX, int blockY, int blockZ) {
+        if (!isOverworldClimate(world)) {
+            return false;
+        }
+        return temperatureAt(world, blockX, blockY, blockZ) <= ClimateBands.SNOW_TEMPERATURE_MAX;
+    }
+
+    /** WCC's single surface-water freezing decision. */
+    public static boolean isFreezingAt(World world, int blockX, int blockY, int blockZ) {
+        if (!isOverworldClimate(world)) {
+            return false;
+        }
+        return temperatureAt(world, blockX, blockY, blockZ) <= ClimateBands.FREEZE_TEMPERATURE_MAX;
+    }
+
+    private static float clamp(float value) {
+        return Math.max(-1.0F, Math.min(1.0F, value));
+    }
+}

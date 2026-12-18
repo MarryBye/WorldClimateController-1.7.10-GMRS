@@ -1,0 +1,30 @@
+config.worldclimatecontroller.title=World Climate Controller
+config.worldclimatecontroller.category.climate=Climate
+config.worldclimatecontroller.climateVariation=Climate variation
+config.worldclimatecontroller.climateVariation.tooltip=Climate region frequency scale from 0 (26.4 scale) to 100 (twice as varied).
+config.worldclimatecontroller.debugLogging=Debug logging
+config.worldclimatecontroller.debugLogging.tooltip=Write WCC diagnostic messages to the log.
+
+wcc.band.0=Frozen
+wcc.band.1=Cold
+wcc.band.2=Temperate
+wcc.band.3=Warm
+wcc.band.4=Hot
+
+wcc.command.player_only=This command can only be used by a player.
+wcc.map.title=Climate Map
+wcc.map.center_chunk=Center chunk: %s, %s
+wcc.map.close=Close
+wcc.map.center=Center player
+wcc.map.tooltip.chunk=Chunk %s, %s
+wcc.map.tooltip.block=Center block: %s, %s
+wcc.map.tooltip.temperature=Temperature: %s
+wcc.map.tooltip.band=Zone: %s
+wcc.map.tooltip.humidity=Humidity: %s
+wcc.map.info.chunk=Chunk: %s, %s
+wcc.map.info.block=Center block: %s, %s
+wcc.map.info.temperature=Temperature: %s
+wcc.map.info.band=Zone: %s
+wcc.map.info.humidity=Humidity: %s
+wcc.map.info.selected=Selected: %s, %s
+wcc.map.info.controls=Hover a square to inspect its chunk. Click to select it. WASD / arrows move the map, mouse wheel scrolls, Center player returns to you.

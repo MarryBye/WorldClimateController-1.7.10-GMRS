@@ -1,0 +1,21 @@
+{
+	"modListVersion": 2,
+	"modList": [{
+		"modid": "${modId}",
+		"name": "${modName}",
+		"description": "Shared climate and biome placement controller: one temperature map, humidity field, declarative biome roles, biome selection engine, water owner priorities and the /wcc_climate map command.",
+		"version": "${modVersion}",
+		"mcversion": "${minecraftVersion}",
+		"url": "https://github.com/MarryBye/WorldClimateController-1.7.10-GMRS",
+		"updateUrl": "",
+		"authorList": ["MarryBye"],
+		"credits": "",
+		"logoFile": "",
+		"screenshots": [],
+		"parent": "",
+		"requiredMods": ["gtnhlib", "unimixins", "hodgepodge", "lwjgl3ify", "mbui"],
+		"dependencies": [],
+		"dependants": [],
+		"useDependencyInformation": false
+	}]
+}
