@@ -57,7 +57,9 @@ boolean snow = WorldClimate.isSnowyAt(world, blockX, blockY, blockZ);
 `WorldClimate` is the single temperature source for the modpack. Seasonal mods register a `TemperatureModifier`
 (Snowfall does this for absolute winter) instead of computing their own temperature. WCC applies the same map and
 modifiers to world snow/freezing checks and to its client weather renderer hook, while `/wcc_climate` shows the raw
-climate map.
+climate map. Height cooling follows 26.4 `Biome.getHeightAdjustedTemperature`: it begins above sea level + 17 (y=80)
+with the fixed temperature noise and 0.05/40 per block, so Cold lowlands stay rain instead of turning snowy just above
+y=64.
 
 ### Declarative biomes
 

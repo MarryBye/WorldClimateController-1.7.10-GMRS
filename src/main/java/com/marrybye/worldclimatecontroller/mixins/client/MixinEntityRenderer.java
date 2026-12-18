@@ -22,15 +22,28 @@ public class MixinEntityRenderer {
         method = "addRainParticles",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/biome/BiomeGenBase;getFloatTemperature(III)F"))
     private float wcc$weatherTemperatureInParticles(BiomeGenBase biome, int x, int y, int z) {
-        World world = Minecraft.getMinecraft().theWorld;
-        return WorldClimate.weatherTemperatureAt(world, x, y, z);
+        return weatherTemperatureAt(x, y, z);
     }
 
     @Redirect(
         method = "renderRainSnow",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/biome/BiomeGenBase;getFloatTemperature(III)F"))
     private float wcc$weatherTemperatureInRender(BiomeGenBase biome, int x, int y, int z) {
+        return weatherTemperatureAt(x, y, z);
+    }
+
+    /**
+     * Uses the column precipitation height, not the camera-relative y passed by {@code renderRainSnow}, so flying
+     * above a warm column never renders snow while the ground below has rain.
+     */
+    private static float weatherTemperatureAt(int x, int y, int z) {
         World world = Minecraft.getMinecraft().theWorld;
+        if (world != null) {
+            int surfaceY = world.getPrecipitationHeight(x, z);
+            if (surfaceY > 0 && surfaceY <= 255) {
+                y = surfaceY;
+            }
+        }
         return WorldClimate.weatherTemperatureAt(world, x, y, z);
     }
 }

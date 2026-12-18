@@ -47,6 +47,7 @@ public final class ClimateModel {
     private final Simplex2D frozenLarge2;
     private final Simplex2D biomeInfoNoise;
     private final Simplex2D placementNoise;
+    private final Simplex2D heightTemperatureNoise;
     private final double scaleMultiplier;
 
     /**
@@ -85,6 +86,8 @@ public final class ClimateModel {
         this.frozenLarge2 = new Simplex2D((seed ^ 3456L) + 2027808446L);
         this.biomeInfoNoise = new Simplex2D(seed ^ 2345L);
         this.placementNoise = new Simplex2D(seed ^ 0x94D049BB133111EBL);
+        // 26.4 Biome.TEMPERATURE_NOISE: SimplexNoise(new WorldgenRandom(new LegacyRandomSource(1234L)), true).
+        this.heightTemperatureNoise = new Simplex2D(1234L, true);
 
         // oceanClimateVariation (0..100) scales the shared climate frequency smoothly from 1.0x (exact 26.4 scale)
         // up to 2.0x for smaller, more varied climate regions while keeping oceans and continents strictly aligned.
@@ -131,6 +134,16 @@ public final class ClimateModel {
         double n = placementNoise.sample(blockX * 0.00125D * scaleMultiplier, blockZ * 0.00125D * scaleMultiplier);
         double t = 0.5D + 0.5D * n;
         return (float) (t < 0.0D ? 0.0D : (t > 1.0D ? 1.0D : t));
+    }
+
+    /**
+     * 26.4 {@code Biome.TEMPERATURE_NOISE} term used by the height-adjusted temperature formula, in the units of
+     * {@code v = TEMPERATURE_NOISE.get(x / 8, z / 8) * 8}.
+     */
+    public float getHeightTemperatureNoise(int blockX, int blockZ) {
+        double x = (float) blockX / 8.0F;
+        double z = (float) blockZ / 8.0F;
+        return (float) heightTemperatureNoise.sample(x, z) * 8.0F;
     }
 
     /**
@@ -408,6 +421,27 @@ public final class ClimateModel {
             Random rand = new Random(seed);
             this.xo = rand.nextDouble() * 256.0D;
             this.zo = rand.nextDouble() * 256.0D;
+            initPermutations(rand);
+        }
+
+        /** Matches 26.4 {@code SimplexNoise(random, true)} when {@code discardNoiseOffset} is set. */
+        Simplex2D(long seed, boolean discardNoiseOffset) {
+            Random rand = new Random(seed);
+            if (discardNoiseOffset) {
+                // GradientNoise still samples X/Y/Z offsets before shuffling permutations.
+                rand.nextDouble();
+                rand.nextDouble();
+                rand.nextDouble();
+                this.xo = 0.0D;
+                this.zo = 0.0D;
+            } else {
+                this.xo = rand.nextDouble() * 256.0D;
+                this.zo = rand.nextDouble() * 256.0D;
+            }
+            initPermutations(rand);
+        }
+
+        private void initPermutations(Random rand) {
             int[] perm = new int[256];
             for (int i = 0; i < 256; i++) perm[i] = i;
             for (int i = 0; i < 256; i++) {

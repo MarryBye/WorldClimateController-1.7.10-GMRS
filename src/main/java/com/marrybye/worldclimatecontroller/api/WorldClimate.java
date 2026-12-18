@@ -22,8 +22,11 @@ import com.marrybye.worldclimatecontroller.Config;
 public final class WorldClimate {
 
     private static final int CACHE_LIMIT = 16;
-    private static final float ALTITUDE_LAPSE_PER_BLOCK = 0.006F;
-    private static final int ALTITUDE_REFERENCE_Y = 64;
+    // Minecraft 26.4 Biome.getHeightAdjustedTemperature: cooling starts seaLevel + 17 (63 + 17 = 80), not at y=64,
+    // with 0.05F / 40F per block plus the fixed TEMPERATURE_NOISE term.
+    private static final int ALTITUDE_SEA_LEVEL = 63;
+    private static final int ALTITUDE_SNOW_LEVEL = ALTITUDE_SEA_LEVEL + 17;
+    private static final float ALTITUDE_LAPSE_PER_BLOCK = 0.05F / 40.0F;
 
     private static final Map<Long, WorldClimate> CACHE = Collections
         .synchronizedMap(new LinkedHashMap<Long, WorldClimate>(32, 0.75F, true) {
@@ -128,11 +131,15 @@ public final class WorldClimate {
         return new ClimateSample(blockX, blockZ, out[0], out[1]);
     }
 
-    /** Raw climate temperature adjusted for altitude (above y=64), without world modifiers. */
+    /**
+     * Raw climate temperature adjusted for altitude using Minecraft 26.4's
+     * {@code Biome.getHeightAdjustedTemperature} formula, without world modifiers.
+     */
     public float getTemperatureAtHeight(int blockX, int blockY, int blockZ) {
         float temperature = model.getTemperature(blockX, blockZ);
-        if (blockY > ALTITUDE_REFERENCE_Y) {
-            temperature -= (blockY - ALTITUDE_REFERENCE_Y) * ALTITUDE_LAPSE_PER_BLOCK;
+        if (blockY > ALTITUDE_SNOW_LEVEL) {
+            float noise = model.getHeightTemperatureNoise(blockX, blockZ);
+            temperature -= (noise + (float) blockY - ALTITUDE_SNOW_LEVEL) * ALTITUDE_LAPSE_PER_BLOCK;
         }
         return clamp(temperature);
     }
