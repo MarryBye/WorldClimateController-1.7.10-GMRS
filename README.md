@@ -4,8 +4,9 @@ Shared climate and biome placement library for MarryBye's Minecraft 1.7.10 mods.
 
 WorldClimateController (WCC) owns one canonical temperature/humidity map for every Overworld seed, declares biome
 placement roles and priorities, selects biomes through a deterministic engine, exposes authoritative snow/freezing
-checks, and provides the `/wcc_climate` interactive temperature map. RWG, Aqua Acrobatics, Snowfall and Neorism depend
-on WCC and register their biomes/climate modifiers through its API.
+checks, and provides the shared `/wcc_preview` interactive world preview. RWG, Aqua Acrobatics, Snowfall and Neorism
+depend on WCC and register their biomes/climate modifiers through its API; terrain mods can also register optional
+preview data providers through the same public API.
 
 ## Requirements
 
@@ -56,10 +57,10 @@ boolean snow = WorldClimate.isSnowyAt(world, blockX, blockY, blockZ);
 
 `WorldClimate` is the single temperature source for the modpack. Seasonal mods register a `TemperatureModifier`
 (Snowfall does this for absolute winter) instead of computing their own temperature. WCC applies the same map and
-modifiers to world snow/freezing checks and to its client weather renderer hook, while `/wcc_climate` shows the raw
-climate map. Height cooling follows 26.4 `Biome.getHeightAdjustedTemperature`: it begins above sea level + 17 (y=80)
-with the fixed temperature noise and 0.05/40 per block, so Cold lowlands stay rain instead of turning snowy just above
-y=64.
+modifiers to world snow/freezing checks and to its client weather renderer hook, while the `/wcc_preview` Temperature
+mode shows the raw climate map. Height cooling follows 26.4 `Biome.getHeightAdjustedTemperature`: it begins above sea
+level + 17 (y=80) with the fixed temperature noise and 0.05/40 per block, so Cold lowlands stay rain instead of turning
+snowy just above y=64.
 
 ### Declarative biomes
 
@@ -84,15 +85,32 @@ descriptors remain the standalone WCC fallback. Vanilla biomes, Aqua, RWG, Neori
 third-party `BiomeManager` entries are all queried from the same registry; explicit descriptors replace any auto
 descriptor for the same biome.
 
-### Command and map
+### Command and preview
 
-- `/wcc_climate` opens the climate map centered on your current chunk.
-- `/wcc_climate <blockX> <blockZ>` opens it centered on that block position.
-- The right side is a zoomable map colored by WCC temperature. Hovering shows a chunk's center block, temperature, zone
-  and humidity in a tooltip and the left details panel. Click selects; right-click opens the context menu with
-  **Copy coordinates** and **Teleport**, or click outside the menu to close it; WASD/arrows pan; the mouse wheel and
-  Zoom out/in buttons change the scale from individual chunk cells out to full temperature zones; Center player
-  returns to you. The left panel shows the visible chunk area and current zoom.
+- `/wcc_preview` opens the shared world preview centered on your current position.
+- `/wcc_preview <blockX> <blockZ>` opens it centered on that block position.
+
+The responsive MBUI map has four modes: **Relief** (shaded hypsometric terrain and ocean floor), **Temperatures** (WCC
+raw climate gradient), **Heights** (banded elevation map) and **Biomes** (biome and water-depth colors). At far zoom a
+cell is an 8x8-chunk region; zooming in past the detail threshold subdivides every region into chunk cells and only then
+draws the chunk grid. Tooltips and the left details panel switch between region and chunk context, listing coordinates
+and block bounds, biome shares, average temperature/humidity/height with min/max ranges when the cell spans multiple
+values, ocean depth, region kind, sample count and data source. Right-click opens the context menu with **Copy
+coordinates** and **Teleport**, or click outside to close it; WASD/arrows pan; the mouse wheel and Zoom out/in buttons
+change the scale; Center player returns to you. The preview is generated asynchronously on a background worker so
+panning and zooming stay responsive.
+
+### Preview data providers
+
+Terrain mods can register a `PreviewDataProvider` with `PreviewRegistry` from the public `api` package. Providers map a
+seed to a `PreviewDataSource` that samples columns (`BiomeGenBase`, surface height and region kind) and supplies the sea
+level; WCC combines those columns with its own climate temperature/humidity samples. A source may also implement
+`PreviewStructureSource` to return `PreviewStructure` markers for the visible chunk range; WCC scans them on a
+background thread, overlays colored markers on the map and lists structures in region/chunk tooltips. The registry also
+selects a provider by world type name and passes an opaque server context token for `/wcc_preview`. RWG registers its
+provider this way (including Aqua shipwrecks/ruins/monuments and RWG villages/temples) and opens the same screen from its
+create-world **Preview** button. When no provider handles a world type, WCC uses a standalone fallback built from its
+climate map and vanilla/WCC descriptor biome data.
 
 ## License
 

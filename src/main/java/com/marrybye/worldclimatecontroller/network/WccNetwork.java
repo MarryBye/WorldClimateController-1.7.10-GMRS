@@ -20,7 +20,7 @@ public final class WccNetwork {
             return;
         }
         initialized = true;
-        CHANNEL.registerMessage(PacketOpenClimateMap.Handler.class, PacketOpenClimateMap.class, 0, Side.CLIENT);
+        CHANNEL.registerMessage(PacketOpenPreview.Handler.class, PacketOpenPreview.class, 0, Side.CLIENT);
         CHANNEL.registerMessage(PacketClimateTeleport.Handler.class, PacketClimateTeleport.class, 1, Side.SERVER);
     }
 }

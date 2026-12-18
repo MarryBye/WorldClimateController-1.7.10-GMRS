@@ -4,7 +4,7 @@ import net.minecraft.client.Minecraft;
 
 import com.marrybye.mbui.api.MbUiRegistry;
 import com.marrybye.worldclimatecontroller.client.ClimateConfigProvider;
-import com.marrybye.worldclimatecontroller.client.GuiClimateMap;
+import com.marrybye.worldclimatecontroller.client.GuiWccPreview;
 
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 
@@ -17,8 +17,18 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
-    public void openClimateMap(long seed, int chunkX, int chunkZ, boolean canTeleport) {
-        Minecraft.getMinecraft()
-            .displayGuiScreen(new GuiClimateMap(seed, chunkX, chunkZ, canTeleport));
+    public void openPreview(final long seed, final int chunkX, final int chunkZ, final boolean canTeleport,
+        final String providerId, final String context) {
+        final Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null) {
+            return;
+        }
+        mc.func_152344_a(new Runnable() {
+
+            @Override
+            public void run() {
+                mc.displayGuiScreen(new GuiWccPreview(seed, chunkX, chunkZ, canTeleport, providerId, context));
+            }
+        });
     }
 }

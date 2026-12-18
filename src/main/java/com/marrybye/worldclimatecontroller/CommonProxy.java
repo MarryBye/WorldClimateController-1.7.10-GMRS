@@ -1,7 +1,7 @@
 package com.marrybye.worldclimatecontroller;
 
 import com.marrybye.worldclimatecontroller.common.WccServerTasks;
-import com.marrybye.worldclimatecontroller.common.command.WccClimateCommand;
+import com.marrybye.worldclimatecontroller.common.command.WccPreviewCommand;
 import com.marrybye.worldclimatecontroller.network.WccNetwork;
 
 import cpw.mods.fml.common.event.FMLInitializationEvent;
@@ -21,8 +21,9 @@ public class CommonProxy {
     public void postInit(FMLPostInitializationEvent event) {}
 
     public void serverStarting(FMLServerStartingEvent event) {
-        event.registerServerCommand(new WccClimateCommand());
+        event.registerServerCommand(new WccPreviewCommand());
     }
 
-    public void openClimateMap(long seed, int chunkX, int chunkZ, boolean canTeleport) {}
+    public void openPreview(long seed, int chunkX, int chunkZ, boolean canTeleport, String providerId,
+        String context) {}
 }

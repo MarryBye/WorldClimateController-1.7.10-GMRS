@@ -65,7 +65,7 @@ public class PacketClimateTeleport implements IMessage {
                 return;
             }
             if (!player.capabilities.isCreativeMode && !player.canCommandSenderUseCommand(2, "tp")) {
-                player.addChatMessage(new ChatComponentTranslation("wcc.map.tp.denied"));
+                player.addChatMessage(new ChatComponentTranslation("wcc.preview.tp.denied"));
                 return;
             }
 
@@ -92,7 +92,7 @@ public class PacketClimateTeleport implements IMessage {
             player.setPositionAndUpdate(x + 0.5D, safeY, z + 0.5D);
             world.getPlayerManager()
                 .updatePlayerPertinentChunks(player);
-            player.addChatMessage(new ChatComponentTranslation("wcc.map.tp.done", x, safeY, z));
+            player.addChatMessage(new ChatComponentTranslation("wcc.preview.tp.done", x, safeY, z));
         }
     }
 }
