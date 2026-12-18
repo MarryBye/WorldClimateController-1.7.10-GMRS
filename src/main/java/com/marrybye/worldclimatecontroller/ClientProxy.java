@@ -17,8 +17,8 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
-    public void openClimateMap(long seed, int chunkX, int chunkZ) {
+    public void openClimateMap(long seed, int chunkX, int chunkZ, boolean canTeleport) {
         Minecraft.getMinecraft()
-            .displayGuiScreen(new GuiClimateMap(seed, chunkX, chunkZ));
+            .displayGuiScreen(new GuiClimateMap(seed, chunkX, chunkZ, canTeleport));
     }
 }

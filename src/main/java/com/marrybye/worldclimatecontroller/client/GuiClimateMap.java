@@ -15,34 +15,39 @@ import com.marrybye.mbui.ui.UiBackground;
 import com.marrybye.mbui.ui.UiBreadcrumb;
 import com.marrybye.mbui.ui.UiButton;
 import com.marrybye.mbui.ui.UiChunkMap;
+import com.marrybye.mbui.ui.UiContextMenu;
 import com.marrybye.mbui.ui.UiIcons;
 import com.marrybye.mbui.ui.UiPanel;
 import com.marrybye.mbui.ui.UiText;
 import com.marrybye.mbui.ui.UiTheme;
 import com.marrybye.worldclimatecontroller.api.ClimateSample;
 import com.marrybye.worldclimatecontroller.api.WorldClimate;
+import com.marrybye.worldclimatecontroller.network.PacketClimateTeleport;
+import com.marrybye.worldclimatecontroller.network.WccNetwork;
 
 /**
- * Interactive WCC temperature map opened by {@code /wcc_climate}. The right side is a grid of chunk squares colored by
- * WCC temperature; hovering a square shows its temperature in the map tooltip and updates the left details panel.
+ * Interactive WCC temperature map opened by {@code /wcc_climate}. The right side is a texture-backed chunk map colored
+ * by WCC temperature; hovering a chunk shows its temperature in the map tooltip and updates the left details panel.
+ * The mouse wheel and zoom buttons change the scale from individual chunks out to full temperature zones.
  */
 public class GuiClimateMap extends GuiScreen {
 
-    private static final int COLUMNS = 32;
-    private static final int ROWS = 24;
+    private static final float MIN_ZOOM = 0.125F;
+    private static final float MAX_ZOOM = 16.0F;
+    private static final float DEFAULT_ZOOM = 1.0F;
+    private static final int MAX_MAP_TEXELS = 8192;
 
     private final long seed;
+    private final boolean canTeleport;
     private int centerChunkX;
     private int centerChunkZ;
     private int hoveredChunkX;
     private int hoveredChunkZ;
     private int selectedChunkX;
     private int selectedChunkZ;
-    private int cellSize = 8;
-    private int gap = 1;
 
     private WorldClimate climate;
-    private int[][] cellColors = new int[COLUMNS][ROWS];
+    private boolean mapConfigured;
 
     private final UiBackground background = new UiBackground();
     private final UiBreadcrumb breadcrumb = new UiBreadcrumb();
@@ -52,9 +57,12 @@ public class GuiClimateMap extends GuiScreen {
         .setColor(UiTheme.TEXT);
     private final UiButton closeButton = new UiButton("").setIcon(UiIcons.CROSS);
     private final UiButton centerButton = new UiButton("").setIcon(UiIcons.PLACE);
+    private final UiButton zoomOutButton = new UiButton("").setIcon(UiIcons.REMOVE);
+    private final UiButton zoomInButton = new UiButton("").setIcon(UiIcons.ADD);
 
-    public GuiClimateMap(long seed, int centerChunkX, int centerChunkZ) {
+    public GuiClimateMap(long seed, int centerChunkX, int centerChunkZ, boolean canTeleport) {
         this.seed = seed;
+        this.canTeleport = canTeleport;
         this.centerChunkX = centerChunkX;
         this.centerChunkZ = centerChunkZ;
         this.hoveredChunkX = centerChunkX;
@@ -77,17 +85,6 @@ public class GuiClimateMap extends GuiScreen {
         int mapAreaWidth = Math.max(80, width - margin - mapAreaX);
         int mapAreaHeight = Math.max(80, height - bottom - mapAreaY);
 
-        gap = 1;
-        cellSize = Math.max(
-            3,
-            Math.min(
-                12,
-                Math.min((mapAreaWidth - (COLUMNS - 1) * gap) / COLUMNS, (mapAreaHeight - (ROWS - 1) * gap) / ROWS)));
-        int mapWidth = COLUMNS * cellSize + (COLUMNS - 1) * gap;
-        int mapHeight = ROWS * cellSize + (ROWS - 1) * gap;
-        int mapX = mapAreaX + (mapAreaWidth - mapWidth) / 2;
-        int mapY = mapAreaY + (mapAreaHeight - mapHeight) / 2;
-
         background.x = 0;
         background.y = 0;
         background.width = width;
@@ -104,19 +101,25 @@ public class GuiClimateMap extends GuiScreen {
         infoText.width = leftPanel.contentWidth() - 4;
         infoText.setWrapWidth(infoText.width);
 
-        chunkMap.setGridSize(COLUMNS, ROWS)
-            .setCellSize(cellSize)
-            .setGap(gap)
-            .setDrawTooltip(true);
-        chunkMap.x = mapX;
-        chunkMap.y = mapY;
-        chunkMap.width = mapWidth;
-        chunkMap.height = mapHeight;
+        if (!mapConfigured) {
+            chunkMap.setCenterChunk(centerChunkX, centerChunkZ)
+                .setZoomLimits(MIN_ZOOM, MAX_ZOOM)
+                .setZoom(DEFAULT_ZOOM)
+                .setMaxTexels(MAX_MAP_TEXELS)
+                .setDrawGrid(true)
+                .setDrawTooltip(true);
+            mapConfigured = true;
+        }
+        chunkMap.x = mapAreaX;
+        chunkMap.y = mapAreaY;
+        chunkMap.width = mapAreaWidth;
+        chunkMap.height = mapAreaHeight;
         chunkMap.setColorProvider(new UiChunkMap.ColorProvider() {
 
             @Override
             public int colorAt(int chunkX, int chunkZ) {
-                return colorForCell(chunkX, chunkZ);
+                float temp = climate.getTemperature(chunkX * 16 + 8, chunkZ * 16 + 8);
+                return colorForTemperature(temp);
             }
         });
         chunkMap.setTooltipProvider(new UiChunkMap.TooltipProvider() {
@@ -146,9 +149,35 @@ public class GuiClimateMap extends GuiScreen {
                 updateInfoText();
             }
         });
+        chunkMap.setContextMenuProvider(new UiChunkMap.ContextMenuProvider() {
 
-        updateMapOrigin();
-        refreshCellColors();
+            @Override
+            public List<UiContextMenu.Item> itemsAt(final int chunkX, final int chunkZ) {
+                final int blockX = chunkX * 16 + 8;
+                final int blockZ = chunkZ * 16 + 8;
+                List<UiContextMenu.Item> items = new ArrayList<UiContextMenu.Item>();
+                items
+                    .add(new UiContextMenu.Item(translate("wcc.map.context.copy_coords"), UiIcons.COPY, new Runnable() {
+
+                        @Override
+                        public void run() {
+                            GuiScreen.setClipboardString(blockX + " " + blockZ);
+                        }
+                    }));
+                items.add(
+                    new UiContextMenu.Item(translate("wcc.map.context.teleport"), UiIcons.TELEPORT, new Runnable() {
+
+                        @Override
+                        public void run() {
+                            teleportTo(blockX, blockZ);
+                        }
+                    }).setEnabled(canTeleport));
+                return items;
+            }
+        });
+
+        centerChunkX = chunkMap.getCenterChunkX();
+        centerChunkZ = chunkMap.getCenterChunkZ();
         updateInfoText();
 
         breadcrumb.x = margin;
@@ -179,6 +208,24 @@ public class GuiClimateMap extends GuiScreen {
                 }
             }
         });
+        zoomOutButton.height = UiTheme.BUTTON_HEIGHT;
+        zoomOutButton.setLabel(translate("wcc.map.zoom_out"));
+        zoomOutButton.setOnPress(new Runnable() {
+
+            @Override
+            public void run() {
+                zoomCentered(-1);
+            }
+        });
+        zoomInButton.height = UiTheme.BUTTON_HEIGHT;
+        zoomInButton.setLabel(translate("wcc.map.zoom_in"));
+        zoomInButton.setOnPress(new Runnable() {
+
+            @Override
+            public void run() {
+                zoomCentered(1);
+            }
+        });
         int buttonGap = 4;
         closeButton.width = Math.max(60, closeButton.preferredWidth());
         centerButton.width = Math.max(60, centerButton.preferredWidth());
@@ -186,24 +233,43 @@ public class GuiClimateMap extends GuiScreen {
         closeButton.y = height - 26;
         centerButton.x = closeButton.x - buttonGap - centerButton.width;
         centerButton.y = closeButton.y;
+        zoomOutButton.width = Math.max(20, zoomOutButton.preferredWidth());
+        zoomInButton.width = Math.max(20, zoomInButton.preferredWidth());
+        zoomOutButton.x = margin;
+        zoomOutButton.y = height - 26;
+        zoomInButton.x = zoomOutButton.x + zoomOutButton.width + buttonGap;
+        zoomInButton.y = zoomOutButton.y;
     }
 
     @Override
     public void onGuiClosed() {
+        chunkMap.dispose();
         Keyboard.enableRepeatEvents(false);
     }
 
-    private void updateMapOrigin() {
-        chunkMap.setOrigin(centerChunkX - COLUMNS / 2, centerChunkZ - ROWS / 2);
+    private void teleportTo(int blockX, int blockZ) {
+        if (!canTeleport) {
+            return;
+        }
+        WccNetwork.CHANNEL.sendToServer(new PacketClimateTeleport(blockX, blockZ));
+        if (mc != null) {
+            mc.displayGuiScreen(null);
+        }
     }
 
     private void recenter() {
-        updateMapOrigin();
-        refreshCellColors();
+        chunkMap.setCenterChunk(centerChunkX, centerChunkZ);
         hoveredChunkX = centerChunkX;
         hoveredChunkZ = centerChunkZ;
         selectedChunkX = centerChunkX;
         selectedChunkZ = centerChunkZ;
+        updateBreadcrumb();
+        updateInfoText();
+    }
+
+    private void syncView() {
+        centerChunkX = chunkMap.getCenterChunkX();
+        centerChunkZ = chunkMap.getCenterChunkZ();
         updateBreadcrumb();
         updateInfoText();
     }
@@ -216,30 +282,6 @@ public class GuiClimateMap extends GuiScreen {
                 StatCollector.translateToLocalFormatted("wcc.map.center_chunk", centerChunkX, centerChunkZ),
                 null));
         breadcrumb.setSegments(segments);
-    }
-
-    private void refreshCellColors() {
-        int originX = chunkMap.getOriginChunkX();
-        int originZ = chunkMap.getOriginChunkZ();
-        for (int col = 0; col < COLUMNS; col++) {
-            for (int row = 0; row < ROWS; row++) {
-                int chunkX = originX + col;
-                int chunkZ = originZ + row;
-                float temp = climate.getTemperature(chunkX * 16 + 8, chunkZ * 16 + 8);
-                cellColors[col][row] = colorForTemperature(temp);
-            }
-        }
-    }
-
-    private int colorForCell(int chunkX, int chunkZ) {
-        int originX = chunkMap.getOriginChunkX();
-        int originZ = chunkMap.getOriginChunkZ();
-        int col = chunkX - originX;
-        int row = chunkZ - originZ;
-        if (col < 0 || col >= COLUMNS || row < 0 || row >= ROWS) {
-            return 0xFF202020;
-        }
-        return cellColors[col][row];
     }
 
     private List<String> tooltipForCell(int chunkX, int chunkZ) {
@@ -269,6 +311,8 @@ public class GuiClimateMap extends GuiScreen {
         int cx = hoveredChunkX;
         int cz = hoveredChunkZ;
         ClimateSample sample = climate.sample(cx * 16 + 8, cz * 16 + 8);
+        int visibleWidth = Math.max(1, (int) Math.round(chunkMap.getVisibleChunkWidth()));
+        int visibleHeight = Math.max(1, (int) Math.round(chunkMap.getVisibleChunkHeight()));
         StringBuilder text = new StringBuilder();
         text.append(StatCollector.translateToLocalFormatted("wcc.map.info.chunk", cx, cz))
             .append('\n')
@@ -289,11 +333,26 @@ public class GuiClimateMap extends GuiScreen {
                     "wcc.map.info.humidity",
                     String.format(Locale.ROOT, "%.3f", sample.getHumidity())))
             .append('\n')
+            .append(StatCollector.translateToLocalFormatted("wcc.map.info.view", visibleWidth, visibleHeight))
+            .append('\n')
+            .append(StatCollector.translateToLocalFormatted("wcc.map.info.zoom", formatZoom(chunkMap.getZoom())))
+            .append('\n')
             .append(StatCollector.translateToLocalFormatted("wcc.map.info.selected", selectedChunkX, selectedChunkZ))
             .append("\n\n")
             .append(StatCollector.translateToLocal("wcc.map.info.controls"));
         infoText.setText(text.toString());
         infoText.height = infoText.wrappedHeight();
+    }
+
+    private static String formatZoom(float zoom) {
+        String text = String.format(Locale.ROOT, "%.4f", zoom);
+        while (text.endsWith("0")) {
+            text = text.substring(0, text.length() - 1);
+        }
+        if (text.endsWith(".")) {
+            text = text.substring(0, text.length() - 1);
+        }
+        return text;
     }
 
     private static int colorForTemperature(float temperature) {
@@ -313,10 +372,23 @@ public class GuiClimateMap extends GuiScreen {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    private void pan(int deltaChunksX, int deltaChunksZ) {
-        centerChunkX += deltaChunksX;
-        centerChunkZ += deltaChunksZ;
-        recenter();
+    private void pan(int directionX, int directionZ) {
+        double stepX = Math.max(1.0D, Math.round(chunkMap.getVisibleChunkWidth() / 8.0D));
+        double stepZ = Math.max(1.0D, Math.round(chunkMap.getVisibleChunkHeight() / 8.0D));
+        chunkMap.panChunks(directionX * stepX, directionZ * stepZ);
+        syncView();
+    }
+
+    private void zoomAt(int steps, int mouseX, int mouseY) {
+        if (chunkMap.zoomBy(steps, mouseX, mouseY)) {
+            syncView();
+        }
+    }
+
+    private void zoomCentered(int steps) {
+        if (chunkMap.zoomBy(steps)) {
+            syncView();
+        }
     }
 
     @Override
@@ -325,9 +397,11 @@ public class GuiClimateMap extends GuiScreen {
         breadcrumb.render(mouseX, mouseY);
         leftPanel.render(mouseX, mouseY);
         infoText.render(mouseX, mouseY);
-        chunkMap.render(mouseX, mouseY);
         closeButton.render(mouseX, mouseY);
         centerButton.render(mouseX, mouseY);
+        zoomOutButton.render(mouseX, mouseY);
+        zoomInButton.render(mouseX, mouseY);
+        chunkMap.render(mouseX, mouseY);
     }
 
     @Override
@@ -337,10 +411,12 @@ public class GuiClimateMap extends GuiScreen {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) {
-        if (closeButton.mouseClicked(mouseX, mouseY, button) || centerButton.mouseClicked(mouseX, mouseY, button)) {
+        if (chunkMap.mouseClicked(mouseX, mouseY, button)) {
             return;
         }
-        if (chunkMap.mouseClicked(mouseX, mouseY, button)) {
+        if (closeButton.mouseClicked(mouseX, mouseY, button) || centerButton.mouseClicked(mouseX, mouseY, button)
+            || zoomOutButton.mouseClicked(mouseX, mouseY, button)
+            || zoomInButton.mouseClicked(mouseX, mouseY, button)) {
             return;
         }
         super.mouseClicked(mouseX, mouseY, button);
@@ -350,6 +426,8 @@ public class GuiClimateMap extends GuiScreen {
     protected void mouseMovedOrUp(int mouseX, int mouseY, int button) {
         closeButton.mouseReleased(mouseX, mouseY, button);
         centerButton.mouseReleased(mouseX, mouseY, button);
+        zoomOutButton.mouseReleased(mouseX, mouseY, button);
+        zoomInButton.mouseReleased(mouseX, mouseY, button);
         chunkMap.mouseReleased(mouseX, mouseY, button);
         super.mouseMovedOrUp(mouseX, mouseY, button);
     }
@@ -364,32 +442,42 @@ public class GuiClimateMap extends GuiScreen {
         int mouseX = Mouse.getEventX() * width / mc.displayWidth;
         int mouseY = height - Mouse.getEventY() * height / mc.displayHeight - 1;
         if (chunkMap.contains(mouseX, mouseY)) {
-            int delta = Integer.signum(wheel) * 4;
-            pan(0, -delta);
+            zoomAt(Integer.signum(wheel), mouseX, mouseY);
         }
     }
 
     @Override
     protected void keyTyped(char typedChar, int keyCode) {
+        if (keyCode == Keyboard.KEY_ESCAPE && chunkMap.closeContextMenu()) {
+            return;
+        }
         switch (keyCode) {
             case Keyboard.KEY_ESCAPE:
                 mc.displayGuiScreen(null);
                 return;
             case Keyboard.KEY_LEFT:
             case Keyboard.KEY_A:
-                pan(-4, 0);
+                pan(-1, 0);
                 return;
             case Keyboard.KEY_RIGHT:
             case Keyboard.KEY_D:
-                pan(4, 0);
+                pan(1, 0);
                 return;
             case Keyboard.KEY_UP:
             case Keyboard.KEY_W:
-                pan(0, -4);
+                pan(0, -1);
                 return;
             case Keyboard.KEY_DOWN:
             case Keyboard.KEY_S:
-                pan(0, 4);
+                pan(0, 1);
+                return;
+            case Keyboard.KEY_EQUALS:
+            case Keyboard.KEY_ADD:
+                zoomCentered(1);
+                return;
+            case Keyboard.KEY_MINUS:
+            case Keyboard.KEY_SUBTRACT:
+                zoomCentered(-1);
                 return;
             default:
                 break;

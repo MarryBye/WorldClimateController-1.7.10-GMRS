@@ -47,6 +47,8 @@ public class WccClimateCommand extends CommandBase {
         long seed = overworld != null ? overworld.getSeed() : player.worldObj.getSeed();
         int chunkX = blockX >> 4;
         int chunkZ = blockZ >> 4;
-        WccNetwork.CHANNEL.sendTo(new PacketOpenClimateMap(seed, chunkX, chunkZ), player);
+        boolean canTeleport = player.dimension == 0
+            && (player.capabilities.isCreativeMode || player.canCommandSenderUseCommand(2, "tp"));
+        WccNetwork.CHANNEL.sendTo(new PacketOpenClimateMap(seed, chunkX, chunkZ, canTeleport), player);
     }
 }

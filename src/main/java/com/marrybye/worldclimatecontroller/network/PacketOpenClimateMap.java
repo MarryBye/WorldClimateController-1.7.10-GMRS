@@ -13,13 +13,15 @@ public class PacketOpenClimateMap implements IMessage {
     public long seed;
     public int chunkX;
     public int chunkZ;
+    public boolean canTeleport;
 
     public PacketOpenClimateMap() {}
 
-    public PacketOpenClimateMap(long seed, int chunkX, int chunkZ) {
+    public PacketOpenClimateMap(long seed, int chunkX, int chunkZ, boolean canTeleport) {
         this.seed = seed;
         this.chunkX = chunkX;
         this.chunkZ = chunkZ;
+        this.canTeleport = canTeleport;
     }
 
     @Override
@@ -27,6 +29,7 @@ public class PacketOpenClimateMap implements IMessage {
         seed = buf.readLong();
         chunkX = buf.readInt();
         chunkZ = buf.readInt();
+        canTeleport = buf.readBoolean();
     }
 
     @Override
@@ -34,13 +37,15 @@ public class PacketOpenClimateMap implements IMessage {
         buf.writeLong(seed);
         buf.writeInt(chunkX);
         buf.writeInt(chunkZ);
+        buf.writeBoolean(canTeleport);
     }
 
     public static class Handler implements IMessageHandler<PacketOpenClimateMap, IMessage> {
 
         @Override
         public IMessage onMessage(PacketOpenClimateMap message, MessageContext ctx) {
-            WorldClimateController.proxy.openClimateMap(message.seed, message.chunkX, message.chunkZ);
+            WorldClimateController.proxy
+                .openClimateMap(message.seed, message.chunkX, message.chunkZ, message.canTeleport);
             return null;
         }
     }

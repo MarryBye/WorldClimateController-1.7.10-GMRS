@@ -86,9 +86,11 @@ descriptor for the same biome.
 
 - `/wcc_climate` opens the climate map centered on your current chunk.
 - `/wcc_climate <blockX> <blockZ>` opens it centered on that block position.
-- The right side is a grid of chunk squares colored by WCC temperature; hovering a square shows its chunk, center block,
-  temperature, zone and humidity in a tooltip and the left details panel. Click selects; WASD/arrows pan; the mouse
-  wheel scrolls; Center player returns to you.
+- The right side is a zoomable map colored by WCC temperature. Hovering shows a chunk's center block, temperature, zone
+  and humidity in a tooltip and the left details panel. Click selects; right-click opens the context menu with
+  **Copy coordinates** and **Teleport**, or click outside the menu to close it; WASD/arrows pan; the mouse wheel and
+  Zoom out/in buttons change the scale from individual chunk cells out to full temperature zones; Center player
+  returns to you. The left panel shows the visible chunk area and current zoom.
 
 ## License
 

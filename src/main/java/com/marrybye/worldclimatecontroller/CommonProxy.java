@@ -1,5 +1,6 @@
 package com.marrybye.worldclimatecontroller;
 
+import com.marrybye.worldclimatecontroller.common.WccServerTasks;
 import com.marrybye.worldclimatecontroller.common.command.WccClimateCommand;
 import com.marrybye.worldclimatecontroller.network.WccNetwork;
 
@@ -12,6 +13,7 @@ public class CommonProxy {
 
     public void preInit(FMLPreInitializationEvent event) {
         WccNetwork.init();
+        WccServerTasks.init();
     }
 
     public void init(FMLInitializationEvent event) {}
@@ -22,5 +24,5 @@ public class CommonProxy {
         event.registerServerCommand(new WccClimateCommand());
     }
 
-    public void openClimateMap(long seed, int chunkX, int chunkZ) {}
+    public void openClimateMap(long seed, int chunkX, int chunkZ, boolean canTeleport) {}
 }
