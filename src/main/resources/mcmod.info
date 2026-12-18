@@ -3,7 +3,7 @@
 	"modList": [{
 		"modid": "${modId}",
 		"name": "${modName}",
-		"description": "Shared climate and biome placement controller: one temperature map, humidity field, declarative biome roles, biome selection engine, water owner priorities and the /wcc_preview world preview with relief, temperature, height and biome modes.",
+		"description": "Shared climate and biome placement controller: one temperature map, humidity field, declarative biome roles, coherent per-descriptor soft-edged biome selection, declarative biome grass/foliage/water color overrides, water owner priorities and the /wcc_preview world preview with relief, temperature, height and biome modes.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
 		"url": "https://github.com/MarryBye/WorldClimateController-1.7.10-GMRS",

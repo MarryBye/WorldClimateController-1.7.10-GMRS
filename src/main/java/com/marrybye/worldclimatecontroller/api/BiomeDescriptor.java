@@ -26,8 +26,13 @@ public final class BiomeDescriptor {
     private int maxTerrainHeight = 255;
     private int priority;
     private float weight = 1.0F;
+    private float placementScale = 1.0F;
+    private int grassColor = -1;
+    private int foliageColor = -1;
+    private int waterColor = -1;
     private String profileKey = "";
     private final Set<String> worldTypes = new HashSet<String>();
+    private long placementSalt;
 
     public BiomeDescriptor(BiomeGenBase biome, String modId) {
         this.biome = biome;
@@ -116,6 +121,46 @@ public final class BiomeDescriptor {
     }
 
     /**
+     * Relative biome patch size for unanchored continent placement. 1.0 keeps the default region scale, 2.0 makes this
+     * biome's regions roughly twice as wide, 0.5 makes them roughly twice as frequent. Clamped to 0.25..4.0.
+     */
+    public BiomeDescriptor placementScale(float scale) {
+        this.placementScale = Math.max(0.25F, Math.min(4.0F, scale));
+        return this;
+    }
+
+    /**
+     * Declarative grass tint for this biome (0xRRGGBB). When unset, the biome's own color is used and smoothly blended
+     * with its neighbours. Pass -1 to clear the override back to the native biome color.
+     */
+    public BiomeDescriptor grassColor(int rgb) {
+        this.grassColor = normalizeColor(rgb);
+        return this;
+    }
+
+    /**
+     * Declarative foliage tint for this biome (0xRRGGBB). When unset, the biome's own foliage color is used. Pass -1 to
+     * clear the override.
+     */
+    public BiomeDescriptor foliageColor(int rgb) {
+        this.foliageColor = normalizeColor(rgb);
+        return this;
+    }
+
+    /**
+     * Declarative water tint for this biome (0xRRGGBB). When unset, the biome's own water color (including Aqua
+     * Acrobatics or RWG water colors) is used. Pass -1 to clear the override.
+     */
+    public BiomeDescriptor waterColor(int rgb) {
+        this.waterColor = normalizeColor(rgb);
+        return this;
+    }
+
+    private static int normalizeColor(int rgb) {
+        return rgb < 0 ? -1 : (rgb & 0xFFFFFF);
+    }
+
+    /**
      * Optional world-type adapter key. RWG uses this to map several terrain profiles that share one display
      * BiomeGenBase
      * back to the matching RealisticBiomeBase; vanilla/Aqua descriptors leave it empty.
@@ -176,6 +221,38 @@ public final class BiomeDescriptor {
 
     public float getWeight() {
         return weight;
+    }
+
+    public float getPlacementScale() {
+        return placementScale;
+    }
+
+    public int getGrassColor() {
+        return grassColor;
+    }
+
+    public int getFoliageColor() {
+        return foliageColor;
+    }
+
+    public int getWaterColor() {
+        return waterColor;
+    }
+
+    /** Stable per-descriptor salt derived from {@link #stableKey()}, used for coherent placement fields. */
+    long placementSalt() {
+        long salt = placementSalt;
+        if (salt == 0L) {
+            long h = 0xCBF29CE484222325L;
+            String key = stableKey();
+            for (int i = 0; i < key.length(); i++) {
+                h ^= key.charAt(i);
+                h *= 0x100000001B3L;
+            }
+            salt = h == 0L ? 1L : h;
+            placementSalt = salt;
+        }
+        return salt;
     }
 
     public boolean availableFor(String worldTypeId) {

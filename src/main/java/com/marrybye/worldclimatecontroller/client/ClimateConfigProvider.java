@@ -32,6 +32,25 @@ public class ClimateConfigProvider implements MbConfigScreenProvider {
             25,
             0,
             100);
+        builder.integer(
+            climate,
+            "config.worldclimatecontroller.biomeRegionSize",
+            "config.worldclimatecontroller.biomeRegionSize.tooltip",
+            () -> Config.biomeRegionSize,
+            value -> Config.biomeRegionSize = value,
+            400,
+            100,
+            2000,
+            25);
+        MbConfigCategory tints = builder
+            .category("tints", "config.worldclimatecontroller.category.tints", UiIcons.GRASS);
+        builder.bool(
+            tints,
+            "config.worldclimatecontroller.biomeTintsEnabled",
+            "config.worldclimatecontroller.biomeTintsEnabled.tooltip",
+            () -> Config.biomeTintsEnabled,
+            value -> Config.biomeTintsEnabled = value,
+            true);
         builder.bool(
             climate,
             "config.worldclimatecontroller.debugLogging",

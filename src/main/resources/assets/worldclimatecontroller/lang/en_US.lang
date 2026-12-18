@@ -2,6 +2,11 @@ config.worldclimatecontroller.title=World Climate Controller
 config.worldclimatecontroller.category.climate=Climate
 config.worldclimatecontroller.climateVariation=Climate variation
 config.worldclimatecontroller.climateVariation.tooltip=Climate region frequency scale from 0 (26.4 scale) to 100 (twice as varied).
+config.worldclimatecontroller.biomeRegionSize=Biome region size
+config.worldclimatecontroller.biomeRegionSize.tooltip=Base size of coherent biome regions in blocks. Larger values make neighbouring biomes form wider, calmer regions.
+config.worldclimatecontroller.category.tints=Block tints
+config.worldclimatecontroller.biomeTintsEnabled=Biome color overrides
+config.worldclimatecontroller.biomeTintsEnabled.tooltip=Apply declarative biome grass, foliage and water color overrides. Smooth border blending is handled by Angelica's biome blend when installed, otherwise by vanilla color sampling.
 config.worldclimatecontroller.debugLogging=Debug logging
 config.worldclimatecontroller.debugLogging.tooltip=Write WCC diagnostic messages to the log.
 

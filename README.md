@@ -70,20 +70,35 @@ BiomeRegistry.register(
         .roles(BiomeRole.LAND)
         .temperatureBand(ClimateBands.BAND_COLD)
         .weight(0.5F)
+        .placementScale(1.0F) // optional coherent patch size multiplier
+        .grassColor(0x7DA64B) // optional declarative tint overrides (0xRRGGBB)
+        .foliageColor(0x5E9B3C)
+        .waterColor(0x3F76E4)
         .worldTypes("my_world_type")); // omit for all overworld world types
 ```
 
 World types pass a `PlacementContext` to `BiomeSelectionEngine.select(...)`; roles cover `LAND`, `COAST`, `RIVER`,
-`OCEAN` and `DEEP_OCEAN`. Descriptors filter by role, temperature band, optional raw temperature range (sub-band
-borders), humidity and optional terrain height, then
-weighted selection uses one coherent seed-based placement-variation field from `WorldClimate` so regions stay smooth;
-a context may instead anchor selection to a deterministic cell (used by RWG island cells/sites). Positive priority marks
-an exclusive owner tier: Aqua Acrobatics uses priority 100 for all 12 ocean/deep-ocean/frozen/river water biomes, so
-WCC never selects lower-priority vanilla or RWG water descriptors for those roles when Aqua's ocean generation is
-enabled. RWG water descriptors use priority 50 (rivers 40) only as the fallback when Aqua is absent, and vanilla water
-descriptors remain the standalone WCC fallback. Vanilla biomes, Aqua, RWG, Neorism and best-effort auto-descriptors for
-third-party `BiomeManager` entries are all queried from the same registry; explicit descriptors replace any auto
-descriptor for the same biome.
+`OCEAN` and `DEEP_OCEAN`. Descriptors declare role, temperature band, optional raw temperature range (hard sub-band
+borders such as the cold-snowy edge), humidity and optional terrain height. Band, humidity and height constraints use
+soft climate borders: in-range descriptors have full comfort and near-border descriptors fade smoothly while competing
+through their own coherent seed-salted placement fields, which prevents hard threshold flips and nested patches cut
+from one shared scalar noise. Positive priority still marks an exclusive owner tier: Aqua Acrobatics uses priority 100
+for all 12 ocean/deep-ocean/frozen/river water biomes, so WCC never selects lower-priority vanilla or RWG water
+descriptors for those roles when Aqua's ocean generation is enabled. RWG water descriptors use priority 50 (rivers 40)
+only as the fallback when Aqua is absent, and vanilla water descriptors remain the standalone WCC fallback. A context
+may instead anchor selection to a deterministic cell (used by RWG island cells/sites). Vanilla biomes, Aqua, RWG,
+Neorism and best-effort auto-descriptors for third-party `BiomeManager` entries are all queried from the same registry;
+explicit descriptors replace any auto descriptor for the same biome.
+
+### Declarative block tints
+
+A descriptor can declare `grassColor`, `foliageColor` and `waterColor` (`0xRRGGBB`) declaratively; an undeclared channel
+keeps the biome's native color (vanilla overrides, RWG water colors, Aqua and modded biome colors). WCC applies the
+declared colors through the biome color getters, so renderers and smooth-color caches such as Angelica/Celeritas read
+them directly without competing block-level color hooks; smooth border blending is owned by Angelica's Biome Blend
+when installed, and otherwise falls back to vanilla's local biome color sampling. Snowfall frost tints remain on top
+for snowy foliage. The **Block tints** category in the MBUI config screen toggles color overrides; the **Climate**
+category also exposes the base biome region size used by the placement engine.
 
 ### Command and preview
 

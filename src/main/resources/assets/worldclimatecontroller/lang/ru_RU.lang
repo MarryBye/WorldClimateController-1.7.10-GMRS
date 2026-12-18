@@ -2,6 +2,11 @@ config.worldclimatecontroller.title=World Climate Controller
 config.worldclimatecontroller.category.climate=Климат
 config.worldclimatecontroller.climateVariation=Вариативность климата
 config.worldclimatecontroller.climateVariation.tooltip=Масштаб частоты климатических зон от 0 (масштаб 26.4) до 100 (вдвое разнообразнее).
+config.worldclimatecontroller.biomeRegionSize=Размер регионов биомов
+config.worldclimatecontroller.biomeRegionSize.tooltip=Базовый размер связных регионов биомов в блоках. Большие значения делают соседние биомы шире и спокойнее.
+config.worldclimatecontroller.category.tints=Оттенки блоков
+config.worldclimatecontroller.biomeTintsEnabled=Переопределение цветов биомов
+config.worldclimatecontroller.biomeTintsEnabled.tooltip=Применять декларативные цвета травы, листвы и воды из описаний биомов WCC. Плавное смешивание на границах выполняет биом-бленд Angelica, а без него — обычный цветовой сэмплинг Minecraft.
 config.worldclimatecontroller.debugLogging=Отладочный лог
 config.worldclimatecontroller.debugLogging.tooltip=Писать диагностические сообщения WCC в лог.
 

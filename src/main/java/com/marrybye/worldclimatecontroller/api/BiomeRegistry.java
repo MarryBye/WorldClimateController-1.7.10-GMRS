@@ -10,8 +10,20 @@ import net.minecraft.world.biome.BiomeGenBase;
 public final class BiomeRegistry {
 
     private static final List<BiomeDescriptor> DESCRIPTORS = new ArrayList<BiomeDescriptor>();
+    private static volatile List<BiomeDescriptor> snapshot = Collections.emptyList();
+    private static volatile long version;
 
     private BiomeRegistry() {}
+
+    private static void publish() {
+        snapshot = Collections.unmodifiableList(new ArrayList<BiomeDescriptor>(DESCRIPTORS));
+        version++;
+    }
+
+    /** Monotonic version of the registry; bumped whenever descriptors are added, replaced or removed. */
+    public static long getVersion() {
+        return version;
+    }
 
     /**
      * Registers a descriptor. Re-registering the same biome, mod id, profile, roles and climate/height constraints
@@ -50,6 +62,7 @@ public final class BiomeRegistry {
             }
         }
         DESCRIPTORS.add(descriptor);
+        publish();
     }
 
     public static synchronized boolean contains(BiomeGenBase biome) {
@@ -71,12 +84,13 @@ public final class BiomeRegistry {
         return false;
     }
 
-    public static synchronized List<BiomeDescriptor> descriptors() {
-        return Collections.unmodifiableList(new ArrayList<BiomeDescriptor>(DESCRIPTORS));
+    public static List<BiomeDescriptor> descriptors() {
+        return snapshot;
     }
 
     public static synchronized void clear() {
         DESCRIPTORS.clear();
+        publish();
     }
 
     public static synchronized void removeMod(String modId) {
@@ -90,5 +104,6 @@ public final class BiomeRegistry {
                 DESCRIPTORS.remove(i);
             }
         }
+        publish();
     }
 }

@@ -1,23 +1,56 @@
 package com.marrybye.worldclimatecontroller.api;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-
 import net.minecraft.world.biome.BiomeGenBase;
 
-/** Deterministic biome selector driven by climate, role, ownership priority and weights. */
+import com.marrybye.worldclimatecontroller.Config;
+
+/**
+ * Deterministic biome selector driven by climate, role, ownership priority, weights and coherent per-descriptor
+ * placement fields.
+ *
+ * <p>
+ * Constraints are soft at climate and height borders: descriptors inside their range have full comfort, descriptors
+ * just outside fade smoothly over a narrow tolerance band while they compete through their own coherent fields. This
+ * removes hard 1-block threshold flips (for example savanna/jungle at the humidity threshold) and gives every
+ * descriptor organic regions instead of nested bands cut out of one shared scalar noise. Raw descriptor temperature
+ * ranges remain hard sub-band edges so cold-snowy borders stay aligned with WCC snow decisions. Positive priority is
+ * still an exclusive owner tier (used by Aqua/RWG/vanilla water biomes). Anchored contexts keep deterministic
+ * per-cell selection for island cells/sites. Higher weight makes a descriptor more likely to win its region, and
+ * {@link BiomeDescriptor#placementScale(float)} scales that descriptor's region size. Ties resolve by stable key.
+ */
 public final class BiomeSelectionEngine {
 
-    private static final Comparator<BiomeDescriptor> STABLE_ORDER = new Comparator<BiomeDescriptor>() {
+    private static final float TEMPERATURE_EDGE_SOFTNESS = 0.08F;
+    private static final float HUMIDITY_EDGE_SOFTNESS = 0.10F;
+    private static final float HEIGHT_EDGE_SOFTNESS = 8.0F;
+    private static final float HARD_TEMPERATURE_PENALTY = 1000.0F;
+    private static final float WEIGHT_BIAS = 0.25F;
+    private static final float MIN_COMFORT = 0.01F;
+    private static final float FALLBACK_EPSILON = 1.0E-4F;
+
+    private static final ThreadLocal<Scratch> SCRATCH = new ThreadLocal<Scratch>() {
 
         @Override
-        public int compare(BiomeDescriptor left, BiomeDescriptor right) {
-            return left.stableKey()
-                .compareTo(right.stableKey());
+        protected Scratch initialValue() {
+            return new Scratch();
         }
     };
+
+    private static final class Scratch {
+
+        BiomeDescriptor[] descriptors = new BiomeDescriptor[16];
+        float[] penalties = new float[16];
+        int[] eligible = new int[16];
+
+        void ensure(int size) {
+            if (descriptors.length < size) {
+                int capacity = Math.max(size, descriptors.length * 2);
+                descriptors = new BiomeDescriptor[capacity];
+                penalties = new float[capacity];
+                eligible = new int[capacity];
+            }
+        }
+    }
 
     private BiomeSelectionEngine() {}
 
@@ -30,129 +63,213 @@ public final class BiomeSelectionEngine {
         if (context == null) {
             return null;
         }
-        List<BiomeDescriptor> all = BiomeRegistry.descriptors();
+        java.util.List<BiomeDescriptor> all = BiomeRegistry.descriptors();
         if (all.isEmpty()) {
             return null;
         }
 
-        // Exact match first, then progressively relax humidity, height and band distance.
-        List<BiomeDescriptor> candidates = filter(all, context, true, true, context.getTemperatureBand());
-        if (candidates.isEmpty()) {
-            candidates = filter(all, context, false, true, context.getTemperatureBand());
-        }
-        if (candidates.isEmpty()) {
-            candidates = filter(all, context, false, false, context.getTemperatureBand());
-        }
-        for (int distance = 1; distance <= ClimateBands.BAND_COUNT && candidates.isEmpty(); distance++) {
-            for (int sign = -1; sign <= 1 && candidates.isEmpty(); sign += 2) {
-                int band = context.getTemperatureBand() + sign * distance;
-                if (band < ClimateBands.BAND_FROZEN || band > ClimateBands.BAND_HOT) {
-                    continue;
-                }
-                candidates = filter(all, context, false, false, band);
+        Scratch scratch = SCRATCH.get();
+        scratch.ensure(all.size());
+        BiomeDescriptor[] candidates = scratch.descriptors;
+        float[] penalties = scratch.penalties;
+
+        String fallbackKey = null;
+        BiomeDescriptor fallback = null;
+        int count = 0;
+        float minPenalty = Float.MAX_VALUE;
+
+        for (int i = 0; i < all.size(); i++) {
+            BiomeDescriptor descriptor = all.get(i);
+            if (descriptor == null || descriptor.getBiome() == null
+                || !descriptor.getRoles()
+                    .contains(context.getRole())
+                || !descriptor.availableFor(context.getWorldTypeId())) {
+                continue;
             }
-        }
-        if (candidates.isEmpty()) {
-            for (BiomeDescriptor descriptor : all) {
-                if (descriptor.availableFor(context.getWorldTypeId()) && descriptor.getBiome() != null
-                    && descriptor.getRoles()
-                        .contains(context.getRole())) {
-                    candidates.add(descriptor);
-                }
+            String key = descriptor.stableKey();
+            if (fallback == null || key.compareTo(fallbackKey) < 0) {
+                fallback = descriptor;
+                fallbackKey = key;
             }
-        }
-        if (candidates.isEmpty()) {
-            return null;
+            if (descriptor.getWeight() <= 0.0F) {
+                continue;
+            }
+            float penalty = candidatePenalty(descriptor, context);
+            candidates[count] = descriptor;
+            penalties[count] = penalty;
+            if (penalty < minPenalty) {
+                minPenalty = penalty;
+            }
+            count++;
         }
 
-        // Positive priority is an exclusive ownership tier (used by Aqua/RWG/vanilla water biomes).
-        int highestPriority = Integer.MIN_VALUE;
-        for (BiomeDescriptor descriptor : candidates) {
-            highestPriority = Math.max(highestPriority, descriptor.getPriority());
-        }
-        if (highestPriority > 0) {
-            List<BiomeDescriptor> owned = new ArrayList<BiomeDescriptor>();
-            for (BiomeDescriptor descriptor : candidates) {
-                if (descriptor.getPriority() == highestPriority && descriptor.getWeight() > 0.0F) {
-                    owned.add(descriptor);
-                }
-            }
-            if (!owned.isEmpty()) {
-                candidates = owned;
-            }
+        if (count == 0) {
+            return fallback;
         }
 
-        List<BiomeDescriptor> weighted = new ArrayList<BiomeDescriptor>();
-        float totalWeight = 0.0F;
-        for (BiomeDescriptor descriptor : candidates) {
-            if (descriptor.getWeight() > 0.0F) {
-                weighted.add(descriptor);
-                totalWeight += descriptor.getWeight();
+        boolean anyNear = minPenalty <= 1.0F;
+        float threshold = anyNear ? 1.0F : minPenalty + FALLBACK_EPSILON;
+        int[] eligible = scratch.eligible;
+        int eligibleCount = 0;
+        int maxPositivePriority = 0;
+        for (int i = 0; i < count; i++) {
+            if (penalties[i] > threshold + FALLBACK_EPSILON) {
+                continue;
+            }
+            BiomeDescriptor descriptor = candidates[i];
+            eligible[eligibleCount++] = i;
+            if (descriptor.getPriority() > maxPositivePriority) {
+                maxPositivePriority = descriptor.getPriority();
             }
         }
-        if (weighted.isEmpty()) {
-            return candidates.get(0);
+        if (eligibleCount == 0) {
+            return fallback;
         }
-        Collections.sort(weighted, STABLE_ORDER);
-        double unit = context.isRegionAnchored()
-            ? unitHash(
-                context.getSeed(),
-                context.getRegionX(),
-                context.getRegionZ(),
-                context.getRole()
-                    .ordinal(),
-                context.getTemperatureBand())
-            : context.getPlacementVariation();
-        double roll = unit * totalWeight;
-        float cursor = 0.0F;
-        for (BiomeDescriptor descriptor : weighted) {
-            cursor += descriptor.getWeight();
-            if (roll < cursor) {
-                return descriptor;
+        if (maxPositivePriority > 0) {
+            int kept = 0;
+            for (int i = 0; i < eligibleCount; i++) {
+                int index = eligible[i];
+                if (candidates[index].getPriority() == maxPositivePriority) {
+                    eligible[kept++] = index;
+                }
+            }
+            eligibleCount = kept;
+        }
+
+        float maxWeight = 0.0F;
+        for (int i = 0; i < eligibleCount; i++) {
+            float weight = candidates[eligible[i]].getWeight();
+            if (weight > maxWeight) {
+                maxWeight = weight;
             }
         }
-        return weighted.get(weighted.size() - 1);
+        if (maxWeight <= 0.0F) {
+            return fallback;
+        }
+
+        BiomeDescriptor best = null;
+        String bestKey = null;
+        float bestScore = -Float.MAX_VALUE;
+        for (int i = 0; i < eligibleCount; i++) {
+            int index = eligible[i];
+            BiomeDescriptor descriptor = candidates[index];
+            float penalty = penalties[index];
+            float field;
+            if (context.isRegionAnchored()) {
+                field = (float) unitHash(
+                    context.getSeed(),
+                    context.getRegionX(),
+                    context.getRegionZ(),
+                    context.getRole()
+                        .ordinal(),
+                    descriptor.placementSalt());
+            } else {
+                float regionSize = Math.max(32.0F, Config.biomeRegionSize * descriptor.getPlacementScale());
+                field = PlacementField.sample(
+                    context.getSeed(),
+                    descriptor.placementSalt(),
+                    context.getBlockX() / (double) regionSize,
+                    context.getBlockZ() / (double) regionSize);
+            }
+            float weightNorm = descriptor.getWeight() / maxWeight;
+            float bias = WEIGHT_BIAS * (weightNorm - 1.0F);
+            float score = (field + bias) * comfort(penalty);
+            if (best == null || score > bestScore) {
+                best = descriptor;
+                bestScore = score;
+                bestKey = descriptor.stableKey();
+            } else if (score == bestScore) {
+                String key = descriptor.stableKey();
+                if (key.compareTo(bestKey) < 0) {
+                    best = descriptor;
+                    bestKey = key;
+                }
+            }
+        }
+        return best;
     }
 
-    private static List<BiomeDescriptor> filter(List<BiomeDescriptor> all, PlacementContext context,
-        boolean strictHumidity, boolean strictHeight, int band) {
-        List<BiomeDescriptor> result = new ArrayList<BiomeDescriptor>();
-        for (BiomeDescriptor descriptor : all) {
-            if (descriptor.getBiome() == null || !descriptor.availableFor(context.getWorldTypeId())) {
-                continue;
-            }
-            if (!descriptor.getRoles()
-                .contains(context.getRole())) {
-                continue;
-            }
-            if (band < descriptor.getMinTemperatureBand() || band > descriptor.getMaxTemperatureBand()) {
-                continue;
-            }
-            if (context.getTemperature() < descriptor.getMinTemperature()
-                || context.getTemperature() > descriptor.getMaxTemperature()) {
-                continue;
-            }
-            if (strictHumidity && (context.getHumidity() < descriptor.getMinHumidity()
-                || context.getHumidity() > descriptor.getMaxHumidity())) {
-                continue;
-            }
-            if (strictHeight && context.hasKnownTerrainHeight()) {
-                int height = context.getTerrainHeight();
-                if (height < descriptor.getMinTerrainHeight() || height > descriptor.getMaxTerrainHeight()) {
-                    continue;
-                }
-            }
-            result.add(descriptor);
+    private static float candidatePenalty(BiomeDescriptor descriptor, PlacementContext context) {
+        float penalty = 0.0F;
+        float temperature = context.getTemperature();
+        if (temperature < descriptor.getMinTemperature() || temperature > descriptor.getMaxTemperature()) {
+            penalty += HARD_TEMPERATURE_PENALTY;
         }
-        return result;
+        int band = context.getTemperatureBand();
+        if (band < descriptor.getMinTemperatureBand()) {
+            float bandMin = bandLower(descriptor.getMinTemperatureBand());
+            if (temperature < bandMin) {
+                penalty += (bandMin - temperature) / TEMPERATURE_EDGE_SOFTNESS;
+            }
+        } else if (band > descriptor.getMaxTemperatureBand()) {
+            float bandMax = bandUpper(descriptor.getMaxTemperatureBand());
+            if (temperature > bandMax) {
+                penalty += (temperature - bandMax) / TEMPERATURE_EDGE_SOFTNESS;
+            }
+        }
+        float humidity = context.getHumidity();
+        if (humidity < descriptor.getMinHumidity()) {
+            penalty += (descriptor.getMinHumidity() - humidity) / HUMIDITY_EDGE_SOFTNESS;
+        } else if (humidity > descriptor.getMaxHumidity()) {
+            penalty += (humidity - descriptor.getMaxHumidity()) / HUMIDITY_EDGE_SOFTNESS;
+        }
+        if (context.hasKnownTerrainHeight()) {
+            int height = context.getTerrainHeight();
+            if (height < descriptor.getMinTerrainHeight()) {
+                penalty += (descriptor.getMinTerrainHeight() - height) / HEIGHT_EDGE_SOFTNESS;
+            } else if (height > descriptor.getMaxTerrainHeight()) {
+                penalty += (height - descriptor.getMaxTerrainHeight()) / HEIGHT_EDGE_SOFTNESS;
+            }
+        }
+        return penalty;
     }
 
-    private static double unitHash(long seed, int regionX, int regionZ, int role, int band) {
+    private static float comfort(float penalty) {
+        if (penalty <= 1.0F) {
+            float k = 1.0F - penalty;
+            float value = k * k;
+            return value < MIN_COMFORT ? MIN_COMFORT : value;
+        }
+        float value = 1.0F / (1.0F + penalty);
+        return value < MIN_COMFORT ? MIN_COMFORT : value;
+    }
+
+    private static float bandLower(int band) {
+        switch (band) {
+            case ClimateBands.BAND_FROZEN:
+                return -1.0F;
+            case ClimateBands.BAND_COLD:
+                return ClimateBands.TEMP_FROZEN_MAX;
+            case ClimateBands.BAND_TEMPERATE:
+                return ClimateBands.TEMP_COLD_MAX;
+            case ClimateBands.BAND_WARM:
+                return ClimateBands.TEMP_TEMPERATE_MAX;
+            default:
+                return ClimateBands.TEMP_WARM_MAX;
+        }
+    }
+
+    private static float bandUpper(int band) {
+        switch (band) {
+            case ClimateBands.BAND_FROZEN:
+                return ClimateBands.TEMP_FROZEN_MAX;
+            case ClimateBands.BAND_COLD:
+                return ClimateBands.TEMP_COLD_MAX;
+            case ClimateBands.BAND_TEMPERATE:
+                return ClimateBands.TEMP_TEMPERATE_MAX;
+            case ClimateBands.BAND_WARM:
+                return ClimateBands.TEMP_WARM_MAX;
+            default:
+                return 1.0F;
+        }
+    }
+
+    private static double unitHash(long seed, int regionX, int regionZ, int role, long descriptorSalt) {
         long h = seed ^ 0x9E3779B97F4A7C15L;
         h = mix(h ^ regionX * 0xBF58476D1CE4E5B9L);
         h = mix(h ^ regionZ * 0x94D049BB133111EBL);
         h = mix(h ^ ((long) role * 0xD6E8FEB86659FD93L));
-        h = mix(h ^ ((long) band * 0xA0761D6478BD642FL));
+        h = mix(h ^ descriptorSalt);
         return ((h >>> 11) & 0x1FFFFFFFFFFFFFL) / (double) (1L << 53);
     }
 

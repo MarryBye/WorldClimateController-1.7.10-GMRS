@@ -10,6 +10,9 @@
     "MixinWorld"
   ],
   "client": [
+    "client.MixinBiomeColorFoliageOverrides",
+    "client.MixinBiomeColorGrassOverrides",
+    "client.MixinBiomeGenBase",
     "client.MixinEntityRenderer"
   ],
   "server": []
