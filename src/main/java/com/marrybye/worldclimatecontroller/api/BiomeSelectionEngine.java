@@ -94,13 +94,16 @@ public final class BiomeSelectionEngine {
             return candidates.get(0);
         }
         Collections.sort(weighted, STABLE_ORDER);
-        double roll = unitHash(
-            context.getSeed(),
-            context.getRegionX(),
-            context.getRegionZ(),
-            context.getRole()
-                .ordinal(),
-            context.getTemperatureBand()) * totalWeight;
+        double unit = context.isRegionAnchored()
+            ? unitHash(
+                context.getSeed(),
+                context.getRegionX(),
+                context.getRegionZ(),
+                context.getRole()
+                    .ordinal(),
+                context.getTemperatureBand())
+            : context.getPlacementVariation();
+        double roll = unit * totalWeight;
         float cursor = 0.0F;
         for (BiomeDescriptor descriptor : weighted) {
             cursor += descriptor.getWeight();
@@ -123,6 +126,10 @@ public final class BiomeSelectionEngine {
                 continue;
             }
             if (band < descriptor.getMinTemperatureBand() || band > descriptor.getMaxTemperatureBand()) {
+                continue;
+            }
+            if (context.getTemperature() < descriptor.getMinTemperature()
+                || context.getTemperature() > descriptor.getMaxTemperature()) {
                 continue;
             }
             if (strictHumidity && (context.getHumidity() < descriptor.getMinHumidity()

@@ -10,7 +10,7 @@
     "MixinWorld"
   ],
   "client": [
-    "client.MixinWorldChunkManager"
+    "client.MixinEntityRenderer"
   ],
   "server": []
 }

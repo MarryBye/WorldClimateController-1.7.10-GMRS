@@ -55,8 +55,9 @@ boolean snow = WorldClimate.isSnowyAt(world, blockX, blockY, blockZ);
 ```
 
 `WorldClimate` is the single temperature source for the modpack. Seasonal mods register a `TemperatureModifier`
-(Snowfall does this for absolute winter) instead of computing their own temperature; client weather modifiers register
-a `ClientTemperatureModifier`.
+(Snowfall does this for absolute winter) instead of computing their own temperature. WCC applies the same map and
+modifiers to world snow/freezing checks and to its client weather renderer hook, while `/wcc_climate` shows the raw
+climate map.
 
 ### Declarative biomes
 
@@ -70,9 +71,16 @@ BiomeRegistry.register(
 ```
 
 World types pass a `PlacementContext` to `BiomeSelectionEngine.select(...)`; roles cover `LAND`, `COAST`, `RIVER`,
-`OCEAN` and `DEEP_OCEAN`. Positive priority marks an exclusive owner tier: Aqua Acrobatics uses priority 100 for its
-12 water biomes, while RWG water descriptors use priority 50 as the fallback. Vanilla biomes, Aqua, RWG, Neorism and
-best-effort auto-descriptors for third-party `BiomeManager` entries are all queried from the same registry.
+`OCEAN` and `DEEP_OCEAN`. Descriptors filter by role, temperature band, optional raw temperature range (sub-band
+borders), humidity and optional terrain height, then
+weighted selection uses one coherent seed-based placement-variation field from `WorldClimate` so regions stay smooth;
+a context may instead anchor selection to a deterministic cell (used by RWG island cells/sites). Positive priority marks
+an exclusive owner tier: Aqua Acrobatics uses priority 100 for all 12 ocean/deep-ocean/frozen/river water biomes, so
+WCC never selects lower-priority vanilla or RWG water descriptors for those roles when Aqua's ocean generation is
+enabled. RWG water descriptors use priority 50 (rivers 40) only as the fallback when Aqua is absent, and vanilla water
+descriptors remain the standalone WCC fallback. Vanilla biomes, Aqua, RWG, Neorism and best-effort auto-descriptors for
+third-party `BiomeManager` entries are all queried from the same registry; explicit descriptors replace any auto
+descriptor for the same biome.
 
 ### Command and map
 

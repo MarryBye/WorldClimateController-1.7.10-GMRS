@@ -46,6 +46,7 @@ public final class ClimateModel {
     private final Simplex2D frozenLarge1;
     private final Simplex2D frozenLarge2;
     private final Simplex2D biomeInfoNoise;
+    private final Simplex2D placementNoise;
     private final double scaleMultiplier;
 
     /**
@@ -83,6 +84,7 @@ public final class ClimateModel {
         this.frozenLarge1 = new Simplex2D((seed ^ 3456L) + 1013904223L);
         this.frozenLarge2 = new Simplex2D((seed ^ 3456L) + 2027808446L);
         this.biomeInfoNoise = new Simplex2D(seed ^ 2345L);
+        this.placementNoise = new Simplex2D(seed ^ 0x94D049BB133111EBL);
 
         // oceanClimateVariation (0..100) scales the shared climate frequency smoothly from 1.0x (exact 26.4 scale)
         // up to 2.0x for smaller, more varied climate regions while keeping oceans and continents strictly aligned.
@@ -118,6 +120,17 @@ public final class ClimateModel {
         }
         fillSlot(c, slot, key, qx, qz);
         return c.hums[slot];
+    }
+
+    /**
+     * Smooth deterministic placement variation in {@code [0, 1]} used by weighted biome selection. It varies over
+     * broad coherent regions (roughly the scale of an RWG continent biome) so weighted choices do not become a
+     * 32-block checkerboard.
+     */
+    public float getPlacementVariation(int blockX, int blockZ) {
+        double n = placementNoise.sample(blockX * 0.00125D * scaleMultiplier, blockZ * 0.00125D * scaleMultiplier);
+        double t = 0.5D + 0.5D * n;
+        return (float) (t < 0.0D ? 0.0D : (t > 1.0D ? 1.0D : t));
     }
 
     /**

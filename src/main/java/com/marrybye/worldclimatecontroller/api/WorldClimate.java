@@ -35,7 +35,6 @@ public final class WorldClimate {
         });
 
     private static final List<TemperatureModifier> MODIFIERS = new CopyOnWriteArrayList<TemperatureModifier>();
-    private static final List<ClientTemperatureModifier> CLIENT_MODIFIERS = new CopyOnWriteArrayList<ClientTemperatureModifier>();
 
     private final long seed;
     private final int variation;
@@ -106,6 +105,15 @@ public final class WorldClimate {
         return model.getHumidity(blockX, blockZ);
     }
 
+    /** Smooth placement variation in {@code [0, 1]} for coherent weighted biome selection. */
+    public float getPlacementVariation(int blockX, int blockZ) {
+        return model.getPlacementVariation(blockX, blockZ);
+    }
+
+    public static float placementVariationForSeed(long seed, int blockX, int blockZ) {
+        return forSeed(seed).getPlacementVariation(blockX, blockZ);
+    }
+
     public int getTemperatureBand(int blockX, int blockZ) {
         return ClimateBands.temperatureBand(model.getTemperature(blockX, blockZ));
     }
@@ -141,22 +149,6 @@ public final class WorldClimate {
         if (modifier != null) {
             MODIFIERS.add(modifier);
         }
-    }
-
-    public static void registerClientModifier(ClientTemperatureModifier modifier) {
-        if (modifier != null) {
-            CLIENT_MODIFIERS.add(modifier);
-        }
-    }
-
-    public static float clientTemperatureAtHeight(float temperature, int height) {
-        float result = temperature;
-        for (ClientTemperatureModifier modifier : CLIENT_MODIFIERS) {
-            try {
-                result = modifier.modifyTemperature(result, height);
-            } catch (Throwable ignored) {}
-        }
-        return result;
     }
 
     public static List<TemperatureModifier> getModifiers() {
@@ -209,6 +201,15 @@ public final class WorldClimate {
             return false;
         }
         return temperatureAt(world, blockX, blockY, blockZ) <= ClimateBands.FREEZE_TEMPERATURE_MAX;
+    }
+
+    /**
+     * Effective client weather-renderer temperature input on the legacy 1.7.10 comparison scale: snow conditions
+     * return -1.0, rain conditions return 1.0. Vanilla's weather renderer and particle spawner compare this value
+     * against 0.15, so both rain/snow selection points follow WCC's single snow decision instead of biome metadata.
+     */
+    public static float weatherTemperatureAt(World world, int blockX, int blockY, int blockZ) {
+        return isSnowyAt(world, blockX, blockY, blockZ) ? -1.0F : 1.0F;
     }
 
     private static float clamp(float value) {

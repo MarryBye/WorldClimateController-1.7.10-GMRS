@@ -13,19 +13,39 @@ public final class BiomeRegistry {
 
     private BiomeRegistry() {}
 
-    /** Registers a descriptor. Re-registering the same biome and mod id replaces the previous one. */
+    /**
+     * Registers a descriptor. Re-registering the same biome, mod id, profile, roles and climate/height constraints
+     * replaces the previous descriptor. An explicit descriptor replaces any best-effort {@code auto} descriptors for
+     * that biome.
+     */
     public static synchronized void register(BiomeDescriptor descriptor) {
         if (descriptor == null || descriptor.getBiome() == null) {
             return;
         }
+        boolean explicit = !"auto".equals(descriptor.getModId());
         for (int i = DESCRIPTORS.size() - 1; i >= 0; i--) {
             BiomeDescriptor existing = DESCRIPTORS.get(i);
-            if (existing.getBiome() == descriptor.getBiome() && existing.getModId()
+            if (existing.getBiome() != descriptor.getBiome()) {
+                continue;
+            }
+            if (explicit && "auto".equals(existing.getModId())) {
+                DESCRIPTORS.remove(i);
+                continue;
+            }
+            if (existing.getModId()
                 .equals(descriptor.getModId())
                 && existing.getProfileKey()
                     .equals(descriptor.getProfileKey())
                 && existing.getRoles()
-                    .equals(descriptor.getRoles())) {
+                    .equals(descriptor.getRoles())
+                && existing.getMinTemperatureBand() == descriptor.getMinTemperatureBand()
+                && existing.getMaxTemperatureBand() == descriptor.getMaxTemperatureBand()
+                && existing.getMinTemperature() == descriptor.getMinTemperature()
+                && existing.getMaxTemperature() == descriptor.getMaxTemperature()
+                && existing.getMinHumidity() == descriptor.getMinHumidity()
+                && existing.getMaxHumidity() == descriptor.getMaxHumidity()
+                && existing.getMinTerrainHeight() == descriptor.getMinTerrainHeight()
+                && existing.getMaxTerrainHeight() == descriptor.getMaxTerrainHeight()) {
                 DESCRIPTORS.remove(i);
             }
         }
@@ -60,7 +80,10 @@ public final class BiomeRegistry {
     }
 
     public static synchronized void removeMod(String modId) {
-        for (int i = DESCRIPTORS.size() - 1; i >= 16; i--) {
+        if (modId == null) {
+            return;
+        }
+        for (int i = DESCRIPTORS.size() - 1; i >= 0; i--) {
             if (DESCRIPTORS.get(i)
                 .getModId()
                 .equals(modId)) {

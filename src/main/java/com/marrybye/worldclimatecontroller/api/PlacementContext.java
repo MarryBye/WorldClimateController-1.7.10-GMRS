@@ -15,11 +15,45 @@ public final class PlacementContext {
     private final int temperatureBand;
     private final int humidityBand;
     private final int terrainHeight;
+    private final float placementVariation;
     private int regionX;
     private int regionZ;
+    private boolean regionAnchored;
 
     public PlacementContext(long seed, String worldTypeId, BiomeRole role, int blockX, int blockZ, float temperature,
         float humidity, int terrainHeight) {
+        this(
+            seed,
+            worldTypeId,
+            role,
+            blockX,
+            blockZ,
+            temperature,
+            humidity,
+            WorldClimate.placementVariationForSeed(seed, blockX, blockZ),
+            terrainHeight);
+    }
+
+    public PlacementContext(long seed, String worldTypeId, BiomeRole role, int blockX, int blockZ, int terrainHeight) {
+        this(seed, worldTypeId, role, blockX, blockZ, WorldClimate.forSeed(seed), terrainHeight);
+    }
+
+    private PlacementContext(long seed, String worldTypeId, BiomeRole role, int blockX, int blockZ,
+        WorldClimate climate, int terrainHeight) {
+        this(
+            seed,
+            worldTypeId,
+            role,
+            blockX,
+            blockZ,
+            climate.getTemperature(blockX, blockZ),
+            climate.getHumidity(blockX, blockZ),
+            climate.getPlacementVariation(blockX, blockZ),
+            terrainHeight);
+    }
+
+    private PlacementContext(long seed, String worldTypeId, BiomeRole role, int blockX, int blockZ, float temperature,
+        float humidity, float placementVariation, int terrainHeight) {
         this.seed = seed;
         this.worldTypeId = worldTypeId == null ? "default" : worldTypeId;
         this.role = role == null ? BiomeRole.LAND : role;
@@ -30,27 +64,19 @@ public final class PlacementContext {
         this.temperatureBand = ClimateBands.temperatureBand(temperature);
         this.humidityBand = ClimateBands.humidityBand(humidity);
         this.terrainHeight = terrainHeight;
+        this.placementVariation = placementVariation;
         this.regionX = blockX >> 5;
         this.regionZ = blockZ >> 5;
     }
 
-    public PlacementContext(long seed, String worldTypeId, BiomeRole role, int blockX, int blockZ, int terrainHeight) {
-        this(
-            seed,
-            worldTypeId,
-            role,
-            blockX,
-            blockZ,
-            WorldClimate.forSeed(seed)
-                .getTemperature(blockX, blockZ),
-            WorldClimate.forSeed(seed)
-                .getHumidity(blockX, blockZ),
-            terrainHeight);
-    }
-
+    /**
+     * Anchors weighted selection to one deterministic cell (used for RWG island cells and island biome sites), so
+     * every column of that cell selects the same biome regardless of its exact block position.
+     */
     public PlacementContext setRegionCell(int regionX, int regionZ) {
         this.regionX = regionX;
         this.regionZ = regionZ;
+        this.regionAnchored = true;
         return this;
     }
 
@@ -98,11 +124,19 @@ public final class PlacementContext {
         return terrainHeight != UNKNOWN_HEIGHT;
     }
 
+    public float getPlacementVariation() {
+        return placementVariation;
+    }
+
     public int getRegionX() {
         return regionX;
     }
 
     public int getRegionZ() {
         return regionZ;
+    }
+
+    public boolean isRegionAnchored() {
+        return regionAnchored;
     }
 }

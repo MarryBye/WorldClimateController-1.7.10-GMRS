@@ -18,6 +18,8 @@ public final class BiomeDescriptor {
     private final EnumSet<BiomeRole> roles = EnumSet.noneOf(BiomeRole.class);
     private int minTemperatureBand = ClimateBands.BAND_FROZEN;
     private int maxTemperatureBand = ClimateBands.BAND_HOT;
+    private float minTemperature = -2.0F;
+    private float maxTemperature = 2.0F;
     private float minHumidity = -1.0F;
     private float maxHumidity = 1.0F;
     private int minTerrainHeight = 0;
@@ -80,6 +82,13 @@ public final class BiomeDescriptor {
         return temperatureBands(band, band);
     }
 
+    /** Optional raw climate temperature range (roughly [-1, 1]) for sub-band edges such as RWG's cold-snowy belt. */
+    public BiomeDescriptor temperatureRange(float min, float max) {
+        this.minTemperature = Math.min(min, max);
+        this.maxTemperature = Math.max(min, max);
+        return this;
+    }
+
     public BiomeDescriptor humidity(float min, float max) {
         this.minHumidity = Math.max(-1.0F, Math.min(min, max));
         this.maxHumidity = Math.min(1.0F, Math.max(min, max));
@@ -137,6 +146,14 @@ public final class BiomeDescriptor {
         return maxTemperatureBand;
     }
 
+    public float getMinTemperature() {
+        return minTemperature;
+    }
+
+    public float getMaxTemperature() {
+        return maxTemperature;
+    }
+
     public float getMinHumidity() {
         return minHumidity;
     }
@@ -173,6 +190,9 @@ public final class BiomeDescriptor {
             return false;
         }
         if (context.getTemperatureBand() < minTemperatureBand || context.getTemperatureBand() > maxTemperatureBand) {
+            return false;
+        }
+        if (context.getTemperature() < minTemperature || context.getTemperature() > maxTemperature) {
             return false;
         }
         if (context.getHumidity() < minHumidity || context.getHumidity() > maxHumidity) {
