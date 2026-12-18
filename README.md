@@ -20,7 +20,7 @@ mandatory.
 | GTNHLib | 0.12.17 | [Modrinth](https://modrinth.com/mod/gtnhlib) |
 | Hodgepodge | 2.8.23 | [Modrinth](https://modrinth.com/mod/hodgepodge) |
 | Angelica | 2.2.52 | [Modrinth](https://modrinth.com/mod/angelica) |
-| MBUI | 1.3.1 | [GitHub releases](https://github.com/MarryBye/MBUI-1.7.10-GMRS/releases) |
+| MBUI | 2.0.0 | [GitHub releases](https://github.com/MarryBye/MBUI-1.7.10-GMRS/releases) |
 
 ## Installation
 
