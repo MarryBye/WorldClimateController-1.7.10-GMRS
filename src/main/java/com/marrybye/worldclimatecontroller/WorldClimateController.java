@@ -5,6 +5,7 @@ import org.apache.logging.log4j.Logger;
 
 import com.marrybye.worldclimatecontroller.common.AutoBiomeDescriptors;
 import com.marrybye.worldclimatecontroller.common.VanillaBiomeDescriptors;
+import com.marrybye.worldclimatecontroller.compat.BuiltinModDescriptors;
 
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
@@ -49,12 +50,14 @@ public class WorldClimateController {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        BuiltinModDescriptors.registerAll();
         AutoBiomeDescriptors.registerMissing();
         proxy.init(event);
     }
 
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
+        BuiltinModDescriptors.registerAll();
         AutoBiomeDescriptors.registerMissing();
         proxy.postInit(event);
     }

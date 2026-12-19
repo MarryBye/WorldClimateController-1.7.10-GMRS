@@ -88,7 +88,10 @@ descriptors for those roles when Aqua's ocean generation is enabled. RWG water d
 only as the fallback when Aqua is absent, and vanilla water descriptors remain the standalone WCC fallback. A context
 may instead anchor selection to a deterministic cell (used by RWG island cells/sites). Vanilla biomes, Aqua, RWG,
 Neorism and best-effort auto-descriptors for third-party `BiomeManager` entries are all queried from the same registry;
-explicit descriptors replace any auto descriptor for the same biome.
+explicit descriptors replace any auto descriptor for the same biome. WCC also ships built-in default-world descriptors
+for Biomes O' Plenty 1.7.10 (every overworld main, sub, ocean and river biome, respecting BOP's disabled-biome
+settings) and Thaumcraft 4 (Magical Forest and Tainted Land); both are soft reflection integrations with no hard
+dependency, and RWG keeps its own separate profile descriptors for its world type.
 
 ### Declarative block tints
 
