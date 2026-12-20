@@ -49,6 +49,8 @@ public final class ClimateModel {
     private final Simplex2D placementNoise;
     private final Simplex2D heightTemperatureNoise;
     private final double scaleMultiplier;
+    /** Canonical climate map backing temperature/humidity queries (kept for legacy API compatibility). */
+    private final com.marrybye.worldclimatecontroller.core.ClimateMap climateMap;
 
     /**
      * Per-thread fixed-size zero-GC cache quantized to Minecraft 26.4's 4x4 quart biome grid ({@code x >> 2, z >> 2}).
@@ -63,6 +65,19 @@ public final class ClimateModel {
     };
 
     public ClimateModel(long seed, int climateVariation) {
+        this(
+            seed,
+            climateVariation,
+            new com.marrybye.worldclimatecontroller.core.ClimateMap(
+                seed,
+                0,
+                new com.marrybye.worldclimatecontroller.core.ClimateParams(
+                    com.marrybye.worldclimatecontroller.core.ClimateParams.CURRENT_ALGORITHM_VERSION,
+                    climateVariation)));
+    }
+
+    ClimateModel(long seed, int climateVariation, com.marrybye.worldclimatecontroller.core.ClimateMap climateMap) {
+        this.climateMap = climateMap;
         // 26.4 NoiseData.bootstrap / registerBiomeNoises parameters:
         // SHIFT: firstOctave = -3, amplitudes = [1.0, 1.0, 1.0, 0.0]
         // TEMPERATURE: firstOctave = -10, amplitudes = [1.5, 0.0, 1.0, 0.0, 0.0, 0.0]
@@ -95,34 +110,14 @@ public final class ClimateModel {
         this.scaleMultiplier = 1.0D + (variation / 100.0D);
     }
 
-    /** Evaluates the shifted 26.4 climate temperature parameter (roughly [-1.0, 1.0]) at block coordinates. */
+    /** Evaluates the canonical WCC temperature parameter (roughly [-1.0, 1.0]) at block coordinates. */
     public float getTemperature(int blockX, int blockZ) {
-        QuartCache c = quartCache.get();
-        int qx = blockX >> 2;
-        int qz = blockZ >> 2;
-        long key = (((long) qx) << 32) | (qz & 0xFFFFFFFFL);
-        int slot = mixSlot(qx, qz);
-        if (c.keys[slot] == key) {
-            return c.temps[slot];
-        }
-        fillSlot(c, slot, key, qx, qz);
-        return c.temps[slot];
+        return (float) climateMap.getTemperature(blockX, blockZ);
     }
 
-    /**
-     * Evaluates the shifted 26.4 climate humidity (vegetation) parameter (roughly [-1.0, 1.0]) at block coordinates.
-     */
+    /** Evaluates the canonical WCC humidity parameter (roughly [-1.0, 1.0]) at block coordinates. */
     public float getHumidity(int blockX, int blockZ) {
-        QuartCache c = quartCache.get();
-        int qx = blockX >> 2;
-        int qz = blockZ >> 2;
-        long key = (((long) qx) << 32) | (qz & 0xFFFFFFFFL);
-        int slot = mixSlot(qx, qz);
-        if (c.keys[slot] == key) {
-            return c.hums[slot];
-        }
-        fillSlot(c, slot, key, qx, qz);
-        return c.hums[slot];
+        return (float) climateMap.getHumidity(blockX, blockZ);
     }
 
     /**
@@ -152,16 +147,12 @@ public final class ClimateModel {
      * @param out array of length >= 2: {@code out[0] = temperature}, {@code out[1] = humidity}
      */
     public void sampleClimate(int blockX, int blockZ, float[] out) {
-        QuartCache c = quartCache.get();
-        int qx = blockX >> 2;
-        int qz = blockZ >> 2;
-        long key = (((long) qx) << 32) | (qz & 0xFFFFFFFFL);
-        int slot = mixSlot(qx, qz);
-        if (c.keys[slot] != key) {
-            fillSlot(c, slot, key, qx, qz);
+        double[] sample = new double[2];
+        climateMap.sampleClimate(blockX, blockZ, sample);
+        if (out != null && out.length >= 2) {
+            out[0] = (float) sample[0];
+            out[1] = (float) sample[1];
         }
-        out[0] = c.temps[slot];
-        out[1] = c.hums[slot];
     }
 
     private void fillSlot(QuartCache c, int slot, long key, int qx, int qz) {

@@ -3,16 +3,20 @@ package com.marrybye.worldclimatecontroller;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import com.marrybye.worldclimatecontroller.common.AutoBiomeDescriptors;
-import com.marrybye.worldclimatecontroller.common.VanillaBiomeDescriptors;
-import com.marrybye.worldclimatecontroller.compat.BuiltinModDescriptors;
+import com.marrybye.worldclimatecontroller.common.ImcHandler;
+import com.marrybye.worldclimatecontroller.common.WccServerTasks;
+import com.marrybye.worldclimatecontroller.common.world.ServerWorldPreparation;
+import com.marrybye.worldclimatecontroller.common.world.WccWorldEvents;
 
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerAboutToStartEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 
 @Mod(
     modid = WorldClimateController.MODID,
@@ -43,27 +47,38 @@ public class WorldClimateController {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         Config.synchronizeConfiguration(event.getSuggestedConfigurationFile());
-        VanillaBiomeDescriptors.registerVanilla();
         initialized = true;
         proxy.preInit(event);
     }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
-        BuiltinModDescriptors.registerAll();
-        AutoBiomeDescriptors.registerMissing();
         proxy.init(event);
     }
 
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
-        BuiltinModDescriptors.registerAll();
-        AutoBiomeDescriptors.registerMissing();
         proxy.postInit(event);
+    }
+
+    @Mod.EventHandler
+    public void processIMC(FMLInterModComms.IMCEvent event) {
+        ImcHandler.process(event);
+    }
+
+    @Mod.EventHandler
+    public void serverAboutToStart(FMLServerAboutToStartEvent event) {
+        ServerWorldPreparation.prepare(event.getServer());
     }
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         proxy.serverStarting(event);
+    }
+
+    @Mod.EventHandler
+    public void serverStopping(FMLServerStoppingEvent event) {
+        WccWorldEvents.onServerStopping();
+        WccServerTasks.clear();
     }
 }

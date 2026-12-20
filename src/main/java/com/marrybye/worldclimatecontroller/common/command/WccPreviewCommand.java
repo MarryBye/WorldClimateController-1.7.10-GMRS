@@ -6,14 +6,24 @@ import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldType;
 import net.minecraftforge.common.DimensionManager;
 
+import com.marrybye.worldclimatecontroller.Config;
 import com.marrybye.worldclimatecontroller.api.PreviewDataProvider;
 import com.marrybye.worldclimatecontroller.api.PreviewRegistry;
+import com.marrybye.worldclimatecontroller.catalog.GeneratorMode;
+import com.marrybye.worldclimatecontroller.common.world.WccWorldRuntime;
+import com.marrybye.worldclimatecontroller.common.world.WorldRuntimeRegistry;
+import com.marrybye.worldclimatecontroller.common.world.WorldSyncInfo;
+import com.marrybye.worldclimatecontroller.core.ClimateParams;
 import com.marrybye.worldclimatecontroller.network.PacketOpenPreview;
 import com.marrybye.worldclimatecontroller.network.WccNetwork;
 
-/** Opens the interactive WCC world preview: {@code /wcc_preview [blockX blockZ]}. */
+/**
+ * Operator-only interactive WCC preview: {@code /wcc_preview [blockX blockZ]}. Requires permission level 2 so the
+ * world seed is never disclosed to non-operators in multiplayer.
+ */
 public class WccPreviewCommand extends CommandBase {
 
     @Override
@@ -28,7 +38,7 @@ public class WccPreviewCommand extends CommandBase {
 
     @Override
     public int getRequiredPermissionLevel() {
-        return 0;
+        return 2;
     }
 
     @Override
@@ -46,16 +56,33 @@ public class WccPreviewCommand extends CommandBase {
         } else if (args.length == 1) {
             throw new WrongUsageException(getCommandUsage(sender));
         }
-        World overworld = DimensionManager.getWorld(0);
-        World world = overworld != null ? overworld : player.worldObj;
-        long seed = world != null ? world.getSeed() : player.worldObj.getSeed();
-        String worldType = "default";
-        if (world != null && world.getWorldInfo() != null
-            && world.getWorldInfo()
-                .getTerrainType() != null) {
-            worldType = world.getWorldInfo()
-                .getTerrainType()
-                .getWorldTypeName();
+        World world = DimensionManager.getWorld(0);
+        if (world == null) {
+            world = player.worldObj;
+        }
+        if (world == null) {
+            sender.addChatMessage(new ChatComponentTranslation("wcc.command.no_world"));
+            return;
+        }
+        long seed = world.getSeed();
+        WorldType terrainType = world.getWorldInfo() != null ? world.getWorldInfo()
+            .getTerrainType() : WorldType.DEFAULT;
+        String worldType = terrainType == null ? "default" : terrainType.getWorldTypeName();
+        WccWorldRuntime runtime = WorldRuntimeRegistry.get(world);
+        WorldSyncInfo info;
+        if (runtime != null) {
+            info = runtime.getSyncInfo();
+        } else {
+            info = new WorldSyncInfo(
+                seed,
+                worldType,
+                GeneratorMode.PASSIVE,
+                ClimateParams.CURRENT_ALGORITHM_VERSION,
+                ClimateParams.clampVariation(Config.climateVariation),
+                Math.max(100, Math.min(4000, Config.biomeRegionSize)),
+                "",
+                "no-runtime",
+                false);
         }
         PreviewDataProvider provider = PreviewRegistry.providerForWorldType(worldType);
         String providerId = "";
@@ -74,6 +101,6 @@ public class WccPreviewCommand extends CommandBase {
         boolean canTeleport = player.dimension == 0
             && (player.capabilities.isCreativeMode || player.canCommandSenderUseCommand(2, "tp"));
         WccNetwork.CHANNEL
-            .sendTo(new PacketOpenPreview(seed, chunkX, chunkZ, canTeleport, providerId, context), player);
+            .sendTo(new PacketOpenPreview(seed, chunkX, chunkZ, canTeleport, providerId, context, info), player);
     }
 }

@@ -32,6 +32,7 @@ import com.marrybye.mbui.ui.UiTextButton;
 import com.marrybye.mbui.ui.UiTextField;
 import com.marrybye.mbui.ui.UiTheme;
 import com.marrybye.mbui.ui.UiToggle;
+import com.marrybye.worldclimatecontroller.Config;
 import com.marrybye.worldclimatecontroller.WorldClimateController;
 import com.marrybye.worldclimatecontroller.api.ClimateBands;
 import com.marrybye.worldclimatecontroller.api.PreviewColumn;
@@ -41,7 +42,11 @@ import com.marrybye.worldclimatecontroller.api.PreviewRegistry;
 import com.marrybye.worldclimatecontroller.api.PreviewRequest;
 import com.marrybye.worldclimatecontroller.api.PreviewStructure;
 import com.marrybye.worldclimatecontroller.api.PreviewStructureSource;
-import com.marrybye.worldclimatecontroller.common.WccFallbackPreviewSource;
+import com.marrybye.worldclimatecontroller.catalog.GeneratorMode;
+import com.marrybye.worldclimatecontroller.common.preview.WccPreviewSource;
+import com.marrybye.worldclimatecontroller.common.world.RuntimeFactory;
+import com.marrybye.worldclimatecontroller.common.world.WorldSyncInfo;
+import com.marrybye.worldclimatecontroller.core.ClimateParams;
 import com.marrybye.worldclimatecontroller.network.PacketClimateTeleport;
 import com.marrybye.worldclimatecontroller.network.WccNetwork;
 
@@ -64,7 +69,7 @@ public class GuiWccPreview extends GuiScreen {
     private static final float WORLD_MIN_ZOOM = 0.125F;
     private static final float WORLD_MAX_ZOOM = 32.0F;
     private static final float WORLD_DEFAULT_ZOOM = 2.0F;
-    private static final int MAX_RASTER_SAMPLES = 65536;
+    private static final int MAX_RASTER_SAMPLES = 32768;
     private static final long WORLD_RASTER_TAG = 0L;
     private static final String[] STRUCTURE_TYPES = { "monument", "shipwreck", "ocean_ruins", "village", "scattered" };
 
@@ -87,6 +92,7 @@ public class GuiWccPreview extends GuiScreen {
     private final String providerId;
     private final String contextToken;
     private final PreviewSeedBridge seedBridge;
+    private final WorldSyncInfo worldInfo;
 
     private String seedText;
     private long activeSeed;
@@ -161,17 +167,25 @@ public class GuiWccPreview extends GuiScreen {
         return filters;
     }
 
-    /** In-game preview opened by {@code /wcc_preview}. */
+    /** Legacy in-game preview constructor; uses default new-world WCC parameters when no snapshot is available. */
     public GuiWccPreview(long seed, int centerChunkX, int centerChunkZ, boolean canTeleport, String providerId,
         String contextToken) {
+        this(seed, centerChunkX, centerChunkZ, canTeleport, providerId, contextToken, null);
+    }
+
+    /** In-game preview opened by {@code /wcc_preview}, carrying the server-synchronized world snapshot. */
+    public GuiWccPreview(long seed, int centerChunkX, int centerChunkZ, boolean canTeleport, String providerId,
+        String contextToken, WorldSyncInfo worldInfo) {
         this.createWorldMode = false;
         this.canTeleport = canTeleport;
         this.parent = null;
         this.providerId = providerId == null ? "" : providerId;
         this.contextToken = contextToken == null ? "" : contextToken;
         this.seedBridge = null;
-        this.seedText = Long.toString(seed);
-        this.activeSeed = seed;
+        long effectiveSeed = worldInfo != null ? worldInfo.getSeed() : seed;
+        this.worldInfo = worldInfo != null ? worldInfo : syntheticWorldInfo(effectiveSeed);
+        this.seedText = Long.toString(effectiveSeed);
+        this.activeSeed = effectiveSeed;
         this.worldCenterX = centerChunkX + 0.5D;
         this.worldCenterZ = centerChunkZ + 0.5D;
         this.regionX = Math.floorDiv(centerChunkX, REGION_SIZE_CHUNKS);
@@ -191,6 +205,7 @@ public class GuiWccPreview extends GuiScreen {
         this.providerId = providerId == null ? "" : providerId;
         this.contextToken = contextToken == null ? "" : contextToken;
         this.seedBridge = seedBridge;
+        this.worldInfo = null;
         this.seedText = seedText == null ? "" : seedText;
         this.activeSeed = parseSeed(this.seedText);
         this.worldCenterX = 0.5D;
@@ -201,6 +216,28 @@ public class GuiWccPreview extends GuiScreen {
         this.selectedRegionZ = 0;
         this.selectedChunkX = REGION_SIZE_CHUNKS / 2;
         this.selectedChunkZ = REGION_SIZE_CHUNKS / 2;
+    }
+
+    private static WorldSyncInfo syntheticWorldInfo(long seed) {
+        int variation = Math.max(0, Math.min(100, Config.climateVariation));
+        int regionSize = Math.max(100, Math.min(4000, Config.biomeRegionSize));
+        return new WorldSyncInfo(
+            seed,
+            "default",
+            GeneratorMode.WRAP,
+            ClimateParams.CURRENT_ALGORITHM_VERSION,
+            variation,
+            regionSize,
+            "",
+            "preview-synthetic",
+            false);
+    }
+
+    private WorldSyncInfo currentWorldInfo() {
+        if (worldInfo != null) {
+            return worldInfo;
+        }
+        return syntheticWorldInfo(activeSeed);
     }
 
     private static long parseSeed(String text) {
@@ -542,28 +579,37 @@ public class GuiWccPreview extends GuiScreen {
             return;
         }
         closeData();
+        WorldSyncInfo info = currentWorldInfo();
         PreviewDataProvider provider = providerId.isEmpty() ? null : PreviewRegistry.get(providerId);
         PreviewDataSource created = null;
         activeProviderLabel = "wcc";
         if (provider != null) {
             try {
-                created = provider.createDataSource(new PreviewRequest(activeSeed, provider.getId(), contextToken));
+                created = provider
+                    .createDataSource(new PreviewRequest(activeSeed, provider.getId(), contextToken, info));
                 if (created != null) {
                     activeProviderLabel = provider.getId();
                 }
             } catch (Throwable throwable) {
-                WorldClimateController.LOG
-                    .warn("Failed to create preview source for provider {}; using WCC fallback", providerId, throwable);
+                WorldClimateController.LOG.warn(
+                    "Failed to create preview source for provider {}; using WCC real-layer preview",
+                    providerId,
+                    throwable);
                 created = null;
             }
         }
         if (created == null) {
-            created = new WccFallbackPreviewSource(activeSeed);
-            activeProviderLabel = "wcc";
+            try {
+                created = new WccPreviewSource(info, RuntimeFactory.buildCatalog(Config.getConfigDir()));
+                activeProviderLabel = "wcc";
+            } catch (Throwable throwable) {
+                WorldClimateController.LOG.error("Could not create WCC preview source", throwable);
+                return;
+            }
         }
         structureSource = created instanceof PreviewStructureSource ? (PreviewStructureSource) created : null;
         structureSourceAvailable = structureSource != null;
-        engine = new PreviewEngine(activeSeed, created, REGION_SIZE_CHUNKS);
+        engine = new PreviewEngine(info, created, REGION_SIZE_CHUNKS);
         dataSeed = activeSeed;
         lastRasterProgress = -2L;
     }

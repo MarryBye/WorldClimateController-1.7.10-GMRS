@@ -15,14 +15,24 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.world.biome.BiomeGenBase;
 
 import com.marrybye.mbui.ui.UiChunkMap;
+import com.marrybye.worldclimatecontroller.Config;
 import com.marrybye.worldclimatecontroller.api.PreviewColumn;
 import com.marrybye.worldclimatecontroller.api.PreviewDataSource;
-import com.marrybye.worldclimatecontroller.api.WorldClimate;
+import com.marrybye.worldclimatecontroller.catalog.GeneratorMode;
+import com.marrybye.worldclimatecontroller.common.world.WorldSyncInfo;
+import com.marrybye.worldclimatecontroller.core.ClimateMap;
+import com.marrybye.worldclimatecontroller.core.ClimateParams;
+import com.marrybye.worldclimatecontroller.core.ClimateRules;
 
 /**
  * Single background worker for the WCC preview screen. It computes aggregated chunk/region cells for the selected
  * info cell and builds fixed-resolution, world-anchored rasters for the world map and region map. Raster generations
  * are sliced by rows so cell info requests stay responsive and a new camera/mode cancels the previous raster.
+ *
+ * <p>
+ * Temperature and humidity are read from the canonical {@link ClimateMap} for WRAP/NATIVE previews and from the
+ * sampled vanilla biome metadata for PASSIVE previews. Column samples are cached in a bounded per-screen LRU so mode
+ * changes and overlapping views do not re-run the provider source.
  */
 final class PreviewEngine {
 
@@ -106,11 +116,12 @@ final class PreviewEngine {
     }
 
     private static final int RASTER_SLICE_ROWS = 2;
+    private static final int COLUMN_CACHE_LIMIT = 65536;
 
     private final PreviewDataSource source;
     private final int regionSizeChunks;
     private final int seaLevel;
-    private final WorldClimate climate;
+    private final ClimateMap climateMap;
     private final ConcurrentHashMap<Long, PreviewCell> chunkCache = new ConcurrentHashMap<Long, PreviewCell>();
     private final ConcurrentHashMap<Long, PreviewCell> regionCache = new ConcurrentHashMap<Long, PreviewCell>();
     private final Set<Long> pendingChunks = Collections.newSetFromMap(new ConcurrentHashMap<Long, Boolean>());
@@ -124,6 +135,13 @@ final class PreviewEngine {
         @Override
         protected boolean removeEldestEntry(Map.Entry<RasterSpec, UiChunkMap.RasterLayer> eldest) {
             return size() > 3;
+        }
+    };
+    private final Map<Long, PreviewColumn> columnCache = new LinkedHashMap<Long, PreviewColumn>(1024, 0.75F, true) {
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, PreviewColumn> eldest) {
+            return size() > COLUMN_CACHE_LIMIT;
         }
     };
     private final AtomicBoolean dirty = new AtomicBoolean(false);
@@ -143,17 +161,25 @@ final class PreviewEngine {
     private int[] rasterColors;
     private float[] rasterHeights;
     private int rasterRow;
-    private final float[] climateScratch = new float[2];
+    private final double[] climateScratch = new double[2];
 
     PreviewEngine(long seed, PreviewDataSource source, int regionSizeChunks) {
+        this(syntheticInfo(seed), source, regionSizeChunks);
+    }
+
+    PreviewEngine(WorldSyncInfo info, PreviewDataSource source, int regionSizeChunks) {
         this.source = source;
         this.regionSizeChunks = Math.max(1, regionSizeChunks);
+        WorldSyncInfo effectiveInfo = info != null ? info : syntheticInfo(0L);
         int sea = 63;
         try {
             sea = source.getSeaLevel();
         } catch (Throwable ignored) {}
         this.seaLevel = sea;
-        this.climate = WorldClimate.forSeed(seed);
+        GeneratorMode mode = effectiveInfo.getMode();
+        this.climateMap = mode == GeneratorMode.WRAP || mode == GeneratorMode.NATIVE
+            ? new ClimateMap(effectiveInfo.getSeed(), 0, effectiveInfo.getClimateParams())
+            : null;
         this.worker = new Thread(new Runnable() {
 
             @Override
@@ -164,6 +190,21 @@ final class PreviewEngine {
         this.worker.setDaemon(true);
         this.worker.setPriority(Thread.NORM_PRIORITY - 1);
         this.worker.start();
+    }
+
+    private static WorldSyncInfo syntheticInfo(long seed) {
+        int variation = Math.max(1, Math.min(100, Config.climateVariation));
+        int regionSize = Math.max(100, Math.min(4000, Config.biomeRegionSize));
+        return new WorldSyncInfo(
+            seed,
+            "default",
+            GeneratorMode.WRAP,
+            ClimateParams.CURRENT_ALGORITHM_VERSION,
+            variation,
+            regionSize,
+            "",
+            "preview-synthetic",
+            false);
     }
 
     /** Returns the cached cell or queues it for generation and returns {@code null}. */
@@ -217,6 +258,26 @@ final class PreviewEngine {
         return dirty.compareAndSet(true, false);
     }
 
+    double temperatureAt(int blockX, int blockZ, PreviewColumn column) {
+        if (climateMap != null) {
+            return climateMap.getTemperature(blockX, blockZ);
+        }
+        if (column != null && column.getBiome() != null) {
+            return ClimateRules.vanillaBiomeTemperatureToWcc(column.getBiome().temperature);
+        }
+        return 0.0D;
+    }
+
+    double humidityAt(int blockX, int blockZ, PreviewColumn column) {
+        if (climateMap != null) {
+            return climateMap.getHumidity(blockX, blockZ);
+        }
+        if (column != null && column.getBiome() != null) {
+            return ClimateRules.vanillaRainfallToHumidity(column.getBiome().rainfall);
+        }
+        return 0.0D;
+    }
+
     void close() {
         if (!running) {
             return;
@@ -231,8 +292,12 @@ final class PreviewEngine {
         pendingRegions.clear();
         chunkCache.clear();
         regionCache.clear();
+        columnCache.clear();
         readyRaster = null;
         readySpec = null;
+        if (climateMap != null) {
+            climateMap.close();
+        }
     }
 
     private void wakeWorker() {
@@ -380,12 +445,7 @@ final class PreviewEngine {
             double blockX = spec.minBlockX + (col + 0.5D) * spec.blocksPerTexelX;
             int wx = clampCoordinate(blockX);
             int index = baseIndex + col;
-            PreviewColumn column;
-            try {
-                column = source.sampleColumn(wx, wz);
-            } catch (Throwable throwable) {
-                column = null;
-            }
+            PreviewColumn column = sampleColumn(wx, wz);
             if (column == null) {
                 rasterColors[index] = PreviewPalette.placeholderColor();
                 if (rasterHeights != null) {
@@ -393,8 +453,7 @@ final class PreviewEngine {
                 }
                 continue;
             }
-            climate.sampleClimate(wx, wz, climateScratch);
-            float temperature = climateScratch[0];
+            float temperature = sampleTemperature(wx, wz, column);
             float height = column.getHeight();
             if (Float.isNaN(height) || Float.isInfinite(height)) {
                 height = seaLevel;
@@ -411,6 +470,48 @@ final class PreviewEngine {
                 spec.mode,
                 1.0F);
         }
+    }
+
+    private PreviewColumn sampleColumn(int wx, int wz) {
+        long sampleKey = key(wx, wz);
+        PreviewColumn cached = columnCache.get(sampleKey);
+        if (cached != null) {
+            return cached;
+        }
+        PreviewColumn column;
+        try {
+            column = source.sampleColumn(wx, wz);
+        } catch (Throwable throwable) {
+            column = null;
+        }
+        if (column != null) {
+            columnCache.put(sampleKey, column);
+        }
+        return column;
+    }
+
+    private float sampleTemperature(int wx, int wz, PreviewColumn column) {
+        if (climateMap != null) {
+            return (float) climateMap.getTemperature(wx, wz);
+        }
+        if (column != null && column.getBiome() != null) {
+            return (float) ClimateRules.vanillaBiomeTemperatureToWcc(column.getBiome().temperature);
+        }
+        return 0.0F;
+    }
+
+    private void sampleClimate(int wx, int wz, PreviewColumn column) {
+        if (climateMap != null) {
+            climateMap.sampleClimate(wx, wz, climateScratch);
+            return;
+        }
+        if (column != null && column.getBiome() != null) {
+            climateScratch[0] = ClimateRules.vanillaBiomeTemperatureToWcc(column.getBiome().temperature);
+            climateScratch[1] = ClimateRules.vanillaRainfallToHumidity(column.getBiome().rainfall);
+            return;
+        }
+        climateScratch[0] = 0.0D;
+        climateScratch[1] = 0.0D;
     }
 
     private void finishRaster(RasterSpec spec) {
@@ -533,13 +634,13 @@ final class PreviewEngine {
         for (int i = 0; i < blockXs.length; i++) {
             int bx = blockXs[i];
             int bz = blockZs[i];
-            PreviewColumn column = source.sampleColumn(bx, bz);
+            PreviewColumn column = sampleColumn(bx, bz);
             if (column == null) {
                 continue;
             }
-            climate.sampleClimate(bx, bz, climateScratch);
-            float temp = climateScratch[0];
-            float hum = climateScratch[1];
+            sampleClimate(bx, bz, column);
+            float temp = (float) climateScratch[0];
+            float hum = (float) climateScratch[1];
             float height = column.getHeight();
             if (Float.isNaN(height) || Float.isInfinite(height)) {
                 height = seaLevel;

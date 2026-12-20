@@ -2,10 +2,7 @@ package com.marrybye.worldclimatecontroller.api;
 
 import net.minecraft.world.biome.BiomeGenBase;
 
-/**
- * One preview column sample supplied by an optional preview data provider such as RWG. WCC combines these samples with
- * its own climate temperature and humidity map to build region and chunk cells.
- */
+/** One preview column sample supplied by an optional preview data provider or WCC's real-layer preview source. */
 public final class PreviewColumn {
 
     public static final byte KIND_DEEP_OCEAN = 0;
@@ -27,7 +24,7 @@ public final class PreviewColumn {
         return biome;
     }
 
-    /** Surface or seafloor height in world blocks. */
+    /** Estimated surface or seafloor height in world blocks. */
     public float getHeight() {
         return height;
     }

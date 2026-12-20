@@ -2,54 +2,49 @@ package com.marrybye.worldclimatecontroller.compat;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.world.biome.BiomeGenBase;
 
-import com.marrybye.worldclimatecontroller.api.BiomeDescriptor;
-import com.marrybye.worldclimatecontroller.api.BiomeRegistry;
-import com.marrybye.worldclimatecontroller.api.BiomeRole;
-import com.marrybye.worldclimatecontroller.common.VanillaBiomeDescriptors;
+import com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor;
+import com.marrybye.worldclimatecontroller.catalog.BiomeRole;
+import com.marrybye.worldclimatecontroller.catalog.Confidence;
+import com.marrybye.worldclimatecontroller.catalog.DescriptorProvenance;
 
 /**
- * Built-in descriptors for every Biomes O' Plenty 1.7.10 overworld biome (main, sub, ocean and river biomes).
- *
- * <p>
- * Biomes O' Plenty does not add its biomes through Forge's {@code BiomeManager}, so best-effort auto descriptors
- * never see them. The descriptors below are keyed by the stable {@code BOPCBiomes} field names from BOP 2.1 and read
- * with reflection so WCC does not need a compile or runtime class reference to BOP. Disabled BOP biomes (the BOP
- * configuration allows turning each biome off) are skipped by consulting BOP's overworld lists when available.
+ * Built-in BRIDGE descriptors for Biomes O' Plenty 1.7.10 overworld biomes. BOP does not add biomes through Forge's
+ * BiomeManager, so descriptors are keyed by BOPCBiomes field names read via reflection; no BOP classes are referenced
+ * directly and the bridge is only entered when {@code Loader.isModLoaded("BiomesOPlenty")} is true.
  */
 final class BiomesOPlentyDescriptors {
 
     private static final String MOD_ID = "BiomesOPlenty";
-    private static final String WORLD_TYPE = VanillaBiomeDescriptors.DEFAULT_WORLD_TYPE;
-
-    private static final float HUMIDITY_MIN = -1.0F;
-    private static final float HUMIDITY_MAX = 1.0F;
-    private static final float COLD_SNOWY_MAX = -0.32F;
+    private static final double HUMIDITY_MIN = -1.0D;
+    private static final double HUMIDITY_MAX = 1.0D;
+    private static final double COLD_SNOWY_MAX = -0.32D;
 
     private enum Climate {
 
-        // Frozen band plus the colder half of the cold band, where WCC's snow decision is active.
-        SNOW(0, 1, -2.0F, COLD_SNOWY_MAX, HUMIDITY_MIN, HUMIDITY_MAX),
-        COLD(1, 1, COLD_SNOWY_MAX, 2.0F, HUMIDITY_MIN, HUMIDITY_MAX),
-        TEMPERATE(2, 2, -2.0F, 2.0F, HUMIDITY_MIN, HUMIDITY_MAX),
-        WARM_DRY(3, 3, -2.0F, 2.0F, HUMIDITY_MIN, 0.10F),
-        WET(3, 3, -2.0F, 2.0F, 0.10F, HUMIDITY_MAX),
-        HOT(4, 4, -2.0F, 2.0F, HUMIDITY_MIN, 0.30F),
-        HOT_HUMID(4, 4, -2.0F, 2.0F, 0.30F, HUMIDITY_MAX);
+        SNOW(0, 1, -2.0D, COLD_SNOWY_MAX, HUMIDITY_MIN, HUMIDITY_MAX),
+        COLD(1, 1, COLD_SNOWY_MAX, 2.0D, HUMIDITY_MIN, HUMIDITY_MAX),
+        TEMPERATE(2, 2, -2.0D, 2.0D, HUMIDITY_MIN, HUMIDITY_MAX),
+        WARM_DRY(3, 3, -2.0D, 2.0D, HUMIDITY_MIN, 0.10D),
+        WET(3, 3, -2.0D, 2.0D, 0.10D, HUMIDITY_MAX),
+        HOT(4, 4, -2.0D, 2.0D, HUMIDITY_MIN, 0.30D),
+        HOT_HUMID(4, 4, -2.0D, 2.0D, 0.30D, HUMIDITY_MAX);
 
         final int minBand;
         final int maxBand;
-        final float minTemperature;
-        final float maxTemperature;
-        final float minHumidity;
-        final float maxHumidity;
+        final double minTemperature;
+        final double maxTemperature;
+        final double minHumidity;
+        final double maxHumidity;
 
-        Climate(int minBand, int maxBand, float minTemperature, float maxTemperature, float minHumidity,
-            float maxHumidity) {
+        Climate(int minBand, int maxBand, double minTemperature, double maxTemperature, double minHumidity,
+            double maxHumidity) {
             this.minBand = minBand;
             this.maxBand = maxBand;
             this.minTemperature = minTemperature;
@@ -73,11 +68,9 @@ final class BiomesOPlentyDescriptors {
     private static final Entry[] SNOW = { new Entry("alps", 5), new Entry("arctic", 10),
         new Entry("snowyConiferousForest", 10), new Entry("frostForest", 7), new Entry("tundra", 7),
         new Entry("alpsForest", 5), new Entry("glacier", 5) };
-
     private static final Entry[] COLD = { new Entry("borealForest", 10), new Entry("coniferousForest", 10),
         new Entry("deadForest", 5), new Entry("fen", 10), new Entry("mapleWoods", 10), new Entry("shield", 7),
         new Entry("spruceWoods", 5) };
-
     private static final Entry[] TEMPERATE = { new Entry("bog", 7), new Entry("cherryBlossomGrove", 3),
         new Entry("deadSwamp", 5), new Entry("garden", 3), new Entry("grassland", 10), new Entry("grove", 7),
         new Entry("highland", 7), new Entry("landOfLakes", 5), new Entry("landOfLakesMarsh", 5), new Entry("marsh", 7),
@@ -86,52 +79,45 @@ final class BiomesOPlentyDescriptors {
         new Entry("seasonalForest", 10), new Entry("seasonalForestClearing", 5), new Entry("silkglades", 5),
         new Entry("shrubland", 10), new Entry("temperateRainforest", 10), new Entry("thicket", 5),
         new Entry("woodland", 10) };
-
     private static final Entry[] WARM_DRY = { new Entry("chaparral", 10), new Entry("crag", 3),
         new Entry("heathland", 10), new Entry("mountain", 10), new Entry("prairie", 10), new Entry("steppe", 5) };
-
     private static final Entry[] WET = { new Entry("bayou", 10), new Entry("deciduousForest", 10),
         new Entry("denseForest", 7), new Entry("flowerField", 3), new Entry("fungiForest", 3),
         new Entry("jadeCliffs", 3), new Entry("lavenderFields", 3), new Entry("lushSwamp", 10),
         new Entry("mangrove", 5), new Entry("originValley", 1), new Entry("quagmire", 5), new Entry("rainforest", 7),
         new Entry("redwoodForest", 5), new Entry("sludgepit", 5), new Entry("wetland", 7) };
-
     private static final Entry[] HOT = { new Entry("brushland", 10), new Entry("canyon", 5), new Entry("lushDesert", 5),
         new Entry("outback", 7), new Entry("volcano", 5), new Entry("wasteland", 3), new Entry("xericShrubland", 5),
         new Entry("canyonRavine", 5), new Entry("scrubland", 5) };
-
     private static final Entry[] HOT_HUMID = { new Entry("bambooForest", 5), new Entry("eucalyptusForest", 7),
         new Entry("tropicalRainforest", 5), new Entry("tropics", 5), new Entry("oasis", 5) };
-
     private static final Entry[] OCEAN = { new Entry("coralReef", 5), new Entry("kelpForest", 5) };
-
     private static final Entry[] RIVER = { new Entry("lushRiver", 4), new Entry("dryRiver", 4) };
 
     private BiomesOPlentyDescriptors() {}
 
-    static int registerAll() {
+    static List<BiomeDescriptor> build() {
+        List<BiomeDescriptor> result = new ArrayList<BiomeDescriptor>();
         Class<?> contentClass;
         try {
             contentClass = Class.forName("biomesoplenty.api.content.BOPCBiomes");
         } catch (Throwable ignored) {
-            return 0;
+            return result;
         }
         Map<String, Field> fields = collectFields(contentClass);
         if (fields.isEmpty()) {
-            return 0;
+            return result;
         }
-
-        int count = 0;
-        count += registerLand(fields, SNOW, Climate.SNOW);
-        count += registerLand(fields, COLD, Climate.COLD);
-        count += registerLand(fields, TEMPERATE, Climate.TEMPERATE);
-        count += registerLand(fields, WARM_DRY, Climate.WARM_DRY);
-        count += registerLand(fields, WET, Climate.WET);
-        count += registerLand(fields, HOT, Climate.HOT);
-        count += registerLand(fields, HOT_HUMID, Climate.HOT_HUMID);
-        count += registerOcean(fields, OCEAN);
-        count += registerRiver(fields, RIVER);
-        return count;
+        registerLand(result, fields, SNOW, Climate.SNOW);
+        registerLand(result, fields, COLD, Climate.COLD);
+        registerLand(result, fields, TEMPERATE, Climate.TEMPERATE);
+        registerLand(result, fields, WARM_DRY, Climate.WARM_DRY);
+        registerLand(result, fields, WET, Climate.WET);
+        registerLand(result, fields, HOT, Climate.HOT);
+        registerLand(result, fields, HOT_HUMID, Climate.HOT_HUMID);
+        registerOcean(result, fields, OCEAN);
+        registerRiver(result, fields, RIVER);
+        return result;
     }
 
     private static Map<String, Field> collectFields(Class<?> contentClass) {
@@ -147,78 +133,71 @@ final class BiomesOPlentyDescriptors {
         return fields;
     }
 
-    private static int registerLand(Map<String, Field> fields, Entry[] entries, Climate climate) {
-        int count = 0;
+    private static void registerLand(List<BiomeDescriptor> result, Map<String, Field> fields, Entry[] entries,
+        Climate climate) {
         for (Entry entry : entries) {
             BiomeGenBase biome = biome(fields, entry.field);
             if (biome == null || !isEnabled(biome)) {
                 continue;
             }
-            BiomeRegistry.register(
-                new BiomeDescriptor(biome, MOD_ID).roles(BiomeRole.LAND)
+            result.add(
+                BiomeDescriptor.builder(biome, MOD_ID)
+                    .key(BiomeDescriptor.canonicalKey(MOD_ID, biome))
+                    .roles(BiomeRole.LAND)
                     .temperatureBands(climate.minBand, climate.maxBand)
                     .temperatureRange(climate.minTemperature, climate.maxTemperature)
                     .humidity(climate.minHumidity, climate.maxHumidity)
                     .weight(descriptorWeight(entry.weight))
                     .placementScale(placementScale(entry.weight))
-                    .worldTypes(WORLD_TYPE));
-            count++;
+                    .provenance(DescriptorProvenance.BRIDGE)
+                    .confidence(Confidence.HIGH)
+                    .build());
         }
-        return count;
     }
 
-    private static int registerOcean(Map<String, Field> fields, Entry[] entries) {
-        int count = 0;
+    private static void registerOcean(List<BiomeDescriptor> result, Map<String, Field> fields, Entry[] entries) {
         for (Entry entry : entries) {
             BiomeGenBase biome = biome(fields, entry.field);
             if (biome == null || !isEnabled(biome)) {
                 continue;
             }
-            // Coral Reef and Kelp Forest are BOP's temperate/warm ocean sub-biomes. Aqua Acrobatics still owns
-            // water roles at priority 100 when present; these are standalone WCC fallbacks and preview entries.
-            BiomeRegistry.register(
-                new BiomeDescriptor(biome, MOD_ID).roles(BiomeRole.OCEAN)
+            BiomeRole role = "kelpForest".equals(entry.field) ? BiomeRole.DEEP_OCEAN : BiomeRole.OCEAN;
+            result.add(
+                BiomeDescriptor.builder(biome, MOD_ID)
+                    .key(BiomeDescriptor.canonicalKey(MOD_ID, biome))
+                    .roles(role)
                     .temperatureBands(1, 3)
                     .humidity(HUMIDITY_MIN, HUMIDITY_MAX)
                     .weight(descriptorWeight(entry.weight))
                     .placementScale(placementScale(entry.weight))
-                    .worldTypes(WORLD_TYPE));
-            if ("kelpForest".equals(entry.field)) {
-                BiomeRegistry.register(
-                    new BiomeDescriptor(biome, MOD_ID).roles(BiomeRole.DEEP_OCEAN)
-                        .temperatureBands(1, 3)
-                        .humidity(HUMIDITY_MIN, HUMIDITY_MAX)
-                        .weight(descriptorWeight(entry.weight))
-                        .placementScale(placementScale(entry.weight))
-                        .worldTypes(WORLD_TYPE));
-            }
-            count++;
+                    .provenance(DescriptorProvenance.BRIDGE)
+                    .confidence(Confidence.HIGH)
+                    .build());
         }
-        return count;
     }
 
-    private static int registerRiver(Map<String, Field> fields, Entry[] entries) {
-        int count = 0;
+    private static void registerRiver(List<BiomeDescriptor> result, Map<String, Field> fields, Entry[] entries) {
         for (Entry entry : entries) {
             BiomeGenBase biome = biome(fields, entry.field);
             if (biome == null || !isEnabled(biome)) {
                 continue;
             }
-            BiomeDescriptor descriptor = new BiomeDescriptor(biome, MOD_ID).roles(BiomeRole.RIVER)
+            BiomeDescriptor.Builder builder = BiomeDescriptor.builder(biome, MOD_ID)
+                .key(BiomeDescriptor.canonicalKey(MOD_ID, biome))
+                .roles(BiomeRole.RIVER)
                 .humidity(HUMIDITY_MIN, HUMIDITY_MAX)
                 .weight(descriptorWeight(entry.weight))
                 .placementScale(placementScale(entry.weight))
-                .worldTypes(WORLD_TYPE);
+                .provenance(DescriptorProvenance.BRIDGE)
+                .confidence(Confidence.HIGH);
             if ("dryRiver".equals(entry.field)) {
-                descriptor.temperatureBands(2, 4)
-                    .humidity(HUMIDITY_MIN, 0.10F);
+                builder.temperatureBands(2, 4)
+                    .humidity(HUMIDITY_MIN, 0.10D);
             } else {
-                descriptor.temperatureBands(1, 3);
+                builder.temperatureBands(1, 3);
             }
-            BiomeRegistry.register(descriptor);
-            count++;
+            result.add(builder.build());
         }
-        return count;
     }
 
     private static BiomeGenBase biome(Map<String, Field> fields, String name) {
@@ -234,25 +213,21 @@ final class BiomesOPlentyDescriptors {
         }
     }
 
-    private static float descriptorWeight(int bopWeight) {
+    private static double descriptorWeight(int bopWeight) {
         int clamped = Math.max(1, Math.min(10, bopWeight));
-        return 0.10F + clamped * 0.055F;
+        return 0.10D + clamped * 0.055D;
     }
 
-    private static float placementScale(int bopWeight) {
+    private static double placementScale(int bopWeight) {
         if (bopWeight <= 3) {
-            return 0.65F;
+            return 0.65D;
         }
         if (bopWeight <= 5) {
-            return 0.8F;
+            return 0.8D;
         }
-        return 1.0F;
+        return 1.0D;
     }
 
-    /**
-     * Returns false only when BOP's own overworld lists are readable and do not contain the biome (the user disabled
-     * that biome in BOP's config). Any reflection failure keeps the biome enabled so an API change never drops biomes.
-     */
     private static boolean isEnabled(BiomeGenBase biome) {
         try {
             return checkEnabled(biome);

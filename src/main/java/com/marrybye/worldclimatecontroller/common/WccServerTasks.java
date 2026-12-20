@@ -7,6 +7,7 @@ import org.apache.logging.log4j.Level;
 
 import com.marrybye.worldclimatecontroller.WorldClimateController;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
@@ -19,12 +20,12 @@ public final class WccServerTasks {
 
     private WccServerTasks() {}
 
-    public static void init() {
+    public static synchronized void init() {
         if (initialized) {
             return;
         }
         initialized = true;
-        cpw.mods.fml.common.FMLCommonHandler.instance()
+        FMLCommonHandler.instance()
             .bus()
             .register(new Handler());
     }
@@ -33,6 +34,10 @@ public final class WccServerTasks {
         if (task != null) {
             QUEUE.add(task);
         }
+    }
+
+    public static void clear() {
+        QUEUE.clear();
     }
 
     private static void drain() {

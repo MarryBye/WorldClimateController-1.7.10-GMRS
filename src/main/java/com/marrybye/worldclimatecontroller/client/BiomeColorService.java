@@ -8,15 +8,12 @@ import java.util.List;
 import net.minecraft.world.biome.BiomeGenBase;
 
 import com.marrybye.worldclimatecontroller.Config;
-import com.marrybye.worldclimatecontroller.api.BiomeDescriptor;
-import com.marrybye.worldclimatecontroller.api.BiomeRegistry;
+import com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor;
+import com.marrybye.worldclimatecontroller.catalog.BiomeRegistry;
 
 /**
- * Client-side resolver for WCC declarative biome tints. A descriptor may declare grass, foliage and water colors;
- * undeclared channels keep the biome's own color (including vanilla overrides, RWG water colors, Aqua and other mods).
- * Smooth spatial blending is owned by the renderer's biome color cache (Angelica/Celeritas when installed) and by
- * vanilla's own local biome color sampling, so WCC only supplies the declarative palette without competing mixins.
- * The table is immutable per registry version and safe to call from parallel chunk-mesh workers.
+ * Client-side resolver for declarative WCC biome tints registered through the API/IMC. Only descriptor overrides are
+ * supplied; undeclared channels keep the biome's own color. Forge's BiomeEvent color hooks are used instead of mixins.
  */
 public final class BiomeColorService {
 
@@ -74,8 +71,8 @@ public final class BiomeColorService {
 
             @Override
             public int compare(BiomeDescriptor left, BiomeDescriptor right) {
-                return left.stableKey()
-                    .compareTo(right.stableKey());
+                return left.getStableKey()
+                    .compareTo(right.getStableKey());
             }
         });
         for (BiomeDescriptor descriptor : sorted) {

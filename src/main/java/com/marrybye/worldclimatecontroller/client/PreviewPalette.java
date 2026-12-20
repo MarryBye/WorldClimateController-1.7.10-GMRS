@@ -11,6 +11,12 @@ import com.marrybye.worldclimatecontroller.api.PreviewColumn;
 /** Data colour ramps for the WCC preview modes. Colours are visualization values, not UI chrome. */
 final class PreviewPalette {
 
+    /** Continuous temperature ramp over the full WCC [-1, 1] scale (frozen through hot). */
+    private static final double[] TEMPERATURE_STOPS = { -1.00D, -0.78D, -0.45D, -0.15D, 0.00D, 0.20D, 0.38D, 0.55D,
+        0.78D, 1.00D };
+    private static final int[] TEMPERATURE_COLORS = { 0xFF241A5C, 0xFF2E5A9E, 0xFF5AA8E6, 0xFF55B7B7, 0xFF4FA77A,
+        0xFF78BE5A, 0xFFB9C84A, 0xFFE7A637, 0xFFDC5F2D, 0xFFA61B2B };
+
     private PreviewPalette() {}
 
     static int colorForSample(BiomeGenBase biome, float temperature, float height, byte kind, int seaLevel,
@@ -59,37 +65,13 @@ final class PreviewPalette {
     }
 
     private static int temperatureColor(float temperature) {
-        float t = Math.max(-0.85F, Math.min(0.85F, temperature));
-        int r;
-        int g;
-        int b;
-        if (t < ClimateBands.TEMP_FROZEN_MAX) {
-            float k = clamp01((t + 0.85F) / 0.40F);
-            r = lerp(40, 140, k);
-            g = lerp(120, 225, k);
-            b = 255;
-        } else if (t < ClimateBands.TEMP_COLD_MAX) {
-            float k = (t - ClimateBands.TEMP_FROZEN_MAX) / 0.30F;
-            r = lerp(60, 75, k);
-            g = lerp(180, 195, k);
-            b = lerp(235, 130, k);
-        } else if (t < ClimateBands.TEMP_TEMPERATE_MAX) {
-            float k = (t - ClimateBands.TEMP_COLD_MAX) / 0.35F;
-            r = lerp(75, 165, k);
-            g = lerp(195, 215, k);
-            b = lerp(100, 65, k);
-        } else if (t < ClimateBands.TEMP_WARM_MAX) {
-            float k = (t - ClimateBands.TEMP_TEMPERATE_MAX) / 0.35F;
-            r = lerp(220, 245, k);
-            g = lerp(215, 145, k);
-            b = lerp(60, 40, k);
-        } else {
-            float k = Math.min(1.0F, (t - ClimateBands.TEMP_WARM_MAX) / 0.30F);
-            r = 245;
-            g = lerp(125, 45, k);
-            b = lerp(35, 30, k);
+        double t = Math.max(-1.0D, Math.min(1.0D, temperature));
+        int color = sampleStops(TEMPERATURE_STOPS, TEMPERATURE_COLORS, t);
+        // Slightly brighten the exact snow/freeze band core so frozen belts remain readable next to cold blue.
+        if (t <= ClimateBands.TEMP_FROZEN_MAX) {
+            return blend(color, 0xFFCDEBFF, 0.08D);
         }
-        return argb(255, r, g, b);
+        return color;
     }
 
     private static int reliefColor(float height, int sea, float shade) {
@@ -132,7 +114,7 @@ final class PreviewPalette {
             boolean deep = kind == PreviewColumn.KIND_DEEP_OCEAN;
             switch (band) {
                 case ClimateBands.BAND_FROZEN:
-                    return deep ? 0xFF79B6D9 : 0xFFB5E6FA;
+                    return deep ? 0xFF4F94C4 : 0xFF8FD3F0;
                 case ClimateBands.BAND_COLD:
                     return deep ? 0xFF1A3A70 : 0xFF2C5DA6;
                 case ClimateBands.BAND_TEMPERATE:
@@ -172,46 +154,64 @@ final class PreviewPalette {
         if (name.contains("mushroom")) {
             return 0xFF9E6B88;
         }
-        if (base.getEnableSnow() || BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.SNOWY)) {
-            if (name.contains("desert") || name.contains("ice") || name.contains("polar") || name.contains("frozen")) {
+        boolean snowy = base.getEnableSnow() || safeBiomeType(base, BiomeDictionary.Type.SNOWY);
+        if (snowy || tempBand == ClimateBands.BAND_FROZEN) {
+            if (name.contains("glacier") || name.contains("arctic") || name.contains("polar")) {
+                return 0xFFD6ECF9;
+            }
+            if (name.contains("ice") || name.contains("frozen") || name.contains("snow")) {
                 return 0xFFF2F8FF;
             }
             if (name.contains("redwood")) {
-                return 0xFFC5DCEB;
+                return 0xFFB8D4E8;
             }
-            return 0xFFE2EFF8;
+            if (tempBand == ClimateBands.BAND_FROZEN) {
+                return 0xFFE2F1FB;
+            }
+            return 0xFFC9DDE8;
         }
-        if (BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.JUNGLE)) {
+        if (safeBiomeType(base, BiomeDictionary.Type.JUNGLE)) {
             return 0xFF1D7E36;
         }
         if (name.contains("oasis")) {
             return 0xFF4EC25E;
         }
-        if (BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.SWAMP)) {
+        if (safeBiomeType(base, BiomeDictionary.Type.SWAMP)) {
             return 0xFF4B6E4A;
         }
-        if (BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.MESA)) {
+        if (safeBiomeType(base, BiomeDictionary.Type.MESA)) {
             return 0xFFCC6A35;
         }
-        if (BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.SANDY)) {
+        if (safeBiomeType(base, BiomeDictionary.Type.SANDY)) {
             return 0xFFE6C265;
         }
-        if (BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.SAVANNA) || tempBand == ClimateBands.BAND_WARM) {
-            return BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.FOREST) ? 0xFF8AA83E : 0xFFB5AE47;
+        if (safeBiomeType(base, BiomeDictionary.Type.SAVANNA) || tempBand == ClimateBands.BAND_WARM) {
+            return safeBiomeType(base, BiomeDictionary.Type.FOREST) ? 0xFF8AA83E : 0xFFB5AE47;
         }
-        if (tempBand == ClimateBands.BAND_COLD || BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.COLD)) {
+        if (tempBand == ClimateBands.BAND_COLD || safeBiomeType(base, BiomeDictionary.Type.COLD)) {
             if (name.contains("redwood")) {
                 return 0xFF3A6648;
             }
             if (name.contains("plains") || name.contains("tundra")) {
                 return 0xFF6B8F65;
             }
+            if (name.contains("taiga") || name.contains("conifer") || name.contains("spruce")) {
+                return 0xFF3F7252;
+            }
             return 0xFF497856;
         }
-        if (BiomeDictionary.isBiomeOfType(base, BiomeDictionary.Type.FOREST)) {
+        if (safeBiomeType(base, BiomeDictionary.Type.FOREST)) {
             return 0xFF3E9C3C;
         }
         return 0xFF6BB846;
+    }
+
+    private static boolean safeBiomeType(BiomeGenBase biome, BiomeDictionary.Type type) {
+        try {
+            return BiomeDictionary.isBiomeRegistered(biome) && BiomeDictionary.isBiomeOfType(biome, type);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static int sampleStops(float[] stops, int[] colors, float value) {
@@ -221,15 +221,31 @@ final class PreviewPalette {
         for (int i = 0; i < stops.length - 1; i++) {
             if (value <= stops[i + 1]) {
                 float t = (value - stops[i]) / (stops[i + 1] - stops[i]);
-                int from = colors[i];
-                int to = colors[i + 1];
-                int r = Math.round(((from >> 16) & 255) * (1.0F - t) + ((to >> 16) & 255) * t);
-                int g = Math.round(((from >> 8) & 255) * (1.0F - t) + ((to >> 8) & 255) * t);
-                int b = Math.round((from & 255) * (1.0F - t) + (to & 255) * t);
-                return argb(255, r, g, b);
+                return blend(colors[i], colors[i + 1], t);
             }
         }
         return colors[colors.length - 1];
+    }
+
+    private static int sampleStops(double[] stops, int[] colors, double value) {
+        if (value <= stops[0]) {
+            return colors[0];
+        }
+        for (int i = 0; i < stops.length - 1; i++) {
+            if (value <= stops[i + 1]) {
+                double t = (value - stops[i]) / (stops[i + 1] - stops[i]);
+                return blend(colors[i], colors[i + 1], t);
+            }
+        }
+        return colors[colors.length - 1];
+    }
+
+    private static int blend(int from, int to, double t) {
+        double k = Math.max(0.0D, Math.min(1.0D, t));
+        int r = (int) Math.round(((from >> 16) & 255) * (1.0D - k) + ((to >> 16) & 255) * k);
+        int g = (int) Math.round(((from >> 8) & 255) * (1.0D - k) + ((to >> 8) & 255) * k);
+        int b = (int) Math.round((from & 255) * (1.0D - k) + (to & 255) * k);
+        return argb(255, r, g, b);
     }
 
     private static int shadeColor(int color, float shade) {

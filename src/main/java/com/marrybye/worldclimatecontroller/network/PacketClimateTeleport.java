@@ -11,11 +11,11 @@ import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import io.netty.buffer.ByteBuf;
 
-/** Client-to-server packet requesting teleportation to a coordinate selected on the WCC climate map. */
-public class PacketClimateTeleport implements IMessage {
+/** Client-to-server packet requesting teleportation to a coordinate selected on the WCC preview map (op-only). */
+public final class PacketClimateTeleport implements IMessage {
 
-    public int targetX;
-    public int targetZ;
+    private int targetX;
+    private int targetZ;
 
     public PacketClimateTeleport() {}
 
@@ -36,14 +36,14 @@ public class PacketClimateTeleport implements IMessage {
         buf.writeInt(this.targetZ);
     }
 
-    public static class Handler implements IMessageHandler<PacketClimateTeleport, IMessage> {
+    public static final class Handler implements IMessageHandler<PacketClimateTeleport, IMessage> {
 
         @Override
         public IMessage onMessage(PacketClimateTeleport message, MessageContext ctx) {
-            final EntityPlayerMP player = ctx.getServerHandler().playerEntity;
-            if (player == null) {
+            if (ctx.getServerHandler() == null || ctx.getServerHandler().playerEntity == null) {
                 return null;
             }
+            final EntityPlayerMP player = ctx.getServerHandler().playerEntity;
             final int x = clamp(message.targetX);
             final int z = clamp(message.targetZ);
             WccServerTasks.schedule(new Runnable() {
@@ -68,7 +68,6 @@ public class PacketClimateTeleport implements IMessage {
                 player.addChatMessage(new ChatComponentTranslation("wcc.preview.tp.denied"));
                 return;
             }
-
             WorldServer world = player.getServerForPlayer();
             int cx = x >> 4;
             int cz = z >> 4;
@@ -86,7 +85,6 @@ public class PacketClimateTeleport implements IMessage {
                 world.findingSpawnPoint = previousFinding;
             }
             int safeY = Math.max(2, Math.min(250, topY + 2));
-
             player.mountEntity(null);
             player.fallDistance = 0.0F;
             player.setPositionAndUpdate(x + 0.5D, safeY, z + 0.5D);

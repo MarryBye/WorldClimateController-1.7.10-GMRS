@@ -1,22 +1,25 @@
 package com.marrybye.worldclimatecontroller.compat;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 
 import net.minecraft.world.biome.BiomeGenBase;
 
-import com.marrybye.worldclimatecontroller.api.BiomeDescriptor;
-import com.marrybye.worldclimatecontroller.api.BiomeRegistry;
-import com.marrybye.worldclimatecontroller.api.BiomeRole;
-import com.marrybye.worldclimatecontroller.common.VanillaBiomeDescriptors;
+import com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor;
+import com.marrybye.worldclimatecontroller.catalog.BiomeRole;
+import com.marrybye.worldclimatecontroller.catalog.Confidence;
+import com.marrybye.worldclimatecontroller.catalog.DescriptorProvenance;
 
-/** Built-in descriptors for Thaumcraft 4's overworld biomes (Magical Forest and Tainted Land). */
+/** Built-in BRIDGE descriptors for Thaumcraft 4's overworld biomes (Magical Forest and Tainted Land). */
 final class ThaumcraftDescriptors {
 
     private static final String MOD_ID = "Thaumcraft";
 
     private ThaumcraftDescriptors() {}
 
-    static int registerAll() {
+    static List<BiomeDescriptor> build() {
+        List<BiomeDescriptor> result = new ArrayList<BiomeDescriptor>();
         Class<?> generatorClass = resolveClass("thaumcraft.common.lib.world.ThaumcraftWorldGenerator");
         BiomeGenBase magicalForest = biomeField(generatorClass, "biomeMagicalForest");
         BiomeGenBase taint = biomeField(generatorClass, "biomeTaint");
@@ -32,31 +35,33 @@ final class ThaumcraftDescriptors {
                 }
             }
         }
-
-        int count = 0;
-        // Thaumcraft registers Magical Forest in both COOL and WARM Forge groups and Tainted Land in both as well.
-        // Keep them inside the temperate/cool/warm climate range, with Magical Forest preferring humid land.
         if (magicalForest != null) {
-            BiomeRegistry.register(
-                new BiomeDescriptor(magicalForest, MOD_ID).roles(BiomeRole.LAND)
+            result.add(
+                BiomeDescriptor.builder(magicalForest, MOD_ID)
+                    .key(BiomeDescriptor.canonicalKey(MOD_ID, magicalForest))
+                    .roles(BiomeRole.LAND)
                     .temperatureBands(1, 3)
-                    .humidity(-0.35F, 1.0F)
-                    .weight(0.55F)
-                    .placementScale(0.85F)
-                    .worldTypes(VanillaBiomeDescriptors.DEFAULT_WORLD_TYPE));
-            count++;
+                    .humidity(-0.35D, 1.0D)
+                    .weight(0.55D)
+                    .placementScale(0.85D)
+                    .provenance(DescriptorProvenance.BRIDGE)
+                    .confidence(Confidence.HIGH)
+                    .build());
         }
         if (taint != null) {
-            BiomeRegistry.register(
-                new BiomeDescriptor(taint, MOD_ID).roles(BiomeRole.LAND)
+            result.add(
+                BiomeDescriptor.builder(taint, MOD_ID)
+                    .key(BiomeDescriptor.canonicalKey(MOD_ID, taint))
+                    .roles(BiomeRole.LAND)
                     .temperatureBands(1, 3)
-                    .humidity(-1.0F, 1.0F)
-                    .weight(0.45F)
-                    .placementScale(0.75F)
-                    .worldTypes(VanillaBiomeDescriptors.DEFAULT_WORLD_TYPE));
-            count++;
+                    .humidity(-1.0D, 1.0D)
+                    .weight(0.45D)
+                    .placementScale(0.75D)
+                    .provenance(DescriptorProvenance.BRIDGE)
+                    .confidence(Confidence.HIGH)
+                    .build());
         }
-        return count;
+        return result;
     }
 
     private static Class<?> resolveClass(String name) {

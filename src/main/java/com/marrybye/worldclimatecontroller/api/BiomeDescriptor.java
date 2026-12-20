@@ -183,6 +183,10 @@ public final class BiomeDescriptor {
         return this;
     }
 
+    public Set<String> getWorldTypes() {
+        return Collections.unmodifiableSet(worldTypes);
+    }
+
     public int getMinTemperatureBand() {
         return minTemperatureBand;
     }

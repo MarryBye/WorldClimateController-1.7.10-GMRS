@@ -31,6 +31,9 @@ dependencies {
 
     // Own mod: local sibling build first, latest GitHub release second.
     implementation(ownMod("MBUI-1.7.10-GMRS", "2.1.0"))
+
+    // Headless unit tests for the canonical climate/catalog/selector/preview core.
+    testImplementation("junit:junit:4.13.2")
 }
 // Angelica is a client-side renderer. Keep it on the dev client classpath but exclude it from the dev dedicated
 // server, where its ThreadedBlockData mixin crashes during bootstrap.

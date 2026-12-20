@@ -2,14 +2,28 @@ package com.marrybye.worldclimatecontroller.api;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.world.biome.BiomeGenBase;
 
-/** Global declarative registry of every biome that WCC may place. */
+import com.marrybye.worldclimatecontroller.catalog.Confidence;
+import com.marrybye.worldclimatecontroller.catalog.DescriptorProvenance;
+
+/**
+ * Global declarative registry of every biome that WCC may place.
+ *
+ * <p>
+ * This class is the compatibility API used by older MarryBye mods (RWG, Aqua Acrobatics, Neorism). Registrations are
+ * mirrored into the canonical {@link com.marrybye.worldclimatecontroller.catalog.BiomeRegistry} so they participate in
+ * the refactored catalog/selector stack as well, while legacy callers of {@link #descriptors()} and
+ * {@link BiomeSelectionEngine} keep receiving their original descriptor objects.
+ */
 public final class BiomeRegistry {
 
     private static final List<BiomeDescriptor> DESCRIPTORS = new ArrayList<BiomeDescriptor>();
+    private static final Map<BiomeDescriptor, com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor> CONVERTED = new IdentityHashMap<BiomeDescriptor, com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor>();
     private static volatile List<BiomeDescriptor> snapshot = Collections.emptyList();
     private static volatile long version;
 
@@ -41,7 +55,7 @@ public final class BiomeRegistry {
                 continue;
             }
             if (explicit && "auto".equals(existing.getModId())) {
-                DESCRIPTORS.remove(i);
+                removeAt(i);
                 continue;
             }
             if (existing.getModId()
@@ -58,11 +72,56 @@ public final class BiomeRegistry {
                 && existing.getMaxHumidity() == descriptor.getMaxHumidity()
                 && existing.getMinTerrainHeight() == descriptor.getMinTerrainHeight()
                 && existing.getMaxTerrainHeight() == descriptor.getMaxTerrainHeight()) {
-                DESCRIPTORS.remove(i);
+                removeAt(i);
             }
         }
         DESCRIPTORS.add(descriptor);
+        com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor converted = convert(descriptor);
+        CONVERTED.put(descriptor, converted);
+        com.marrybye.worldclimatecontroller.catalog.BiomeRegistry.register(converted);
         publish();
+    }
+
+    private static void removeAt(int index) {
+        BiomeDescriptor removed = DESCRIPTORS.remove(index);
+        com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor converted = CONVERTED.remove(removed);
+        if (converted != null) {
+            com.marrybye.worldclimatecontroller.catalog.BiomeRegistry.remove(converted);
+        }
+    }
+
+    /** Converts a legacy descriptor into the canonical catalog descriptor shape (preserving all public fields). */
+    static com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor convert(BiomeDescriptor descriptor) {
+        List<com.marrybye.worldclimatecontroller.catalog.BiomeRole> roles = new ArrayList<com.marrybye.worldclimatecontroller.catalog.BiomeRole>();
+        for (BiomeRole role : descriptor.getRoles()) {
+            if (role == null) {
+                continue;
+            }
+            try {
+                roles.add(com.marrybye.worldclimatecontroller.catalog.BiomeRole.valueOf(role.name()));
+            } catch (IllegalArgumentException ignored) {}
+        }
+        com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor.Builder builder = com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor
+            .builder(descriptor.getBiome(), descriptor.getModId())
+            .roles(roles.toArray(new com.marrybye.worldclimatecontroller.catalog.BiomeRole[0]))
+            .temperatureBands(descriptor.getMinTemperatureBand(), descriptor.getMaxTemperatureBand())
+            .temperatureRange(descriptor.getMinTemperature(), descriptor.getMaxTemperature())
+            .humidity(descriptor.getMinHumidity(), descriptor.getMaxHumidity())
+            .terrainHeight(descriptor.getMinTerrainHeight(), descriptor.getMaxTerrainHeight())
+            .priority(descriptor.getPriority())
+            .weight(descriptor.getWeight())
+            .placementScale(descriptor.getPlacementScale())
+            .profile(descriptor.getProfileKey())
+            .worldTypes(
+                descriptor.getWorldTypes()
+                    .toArray(new String[0]))
+            .grassColor(descriptor.getGrassColor())
+            .foliageColor(descriptor.getFoliageColor())
+            .waterColor(descriptor.getWaterColor())
+            .provenance(DescriptorProvenance.API)
+            .confidence(Confidence.HIGH)
+            .enabled(true);
+        return builder.build();
     }
 
     public static synchronized boolean contains(BiomeGenBase biome) {
@@ -89,7 +148,14 @@ public final class BiomeRegistry {
     }
 
     public static synchronized void clear() {
+        for (BiomeDescriptor descriptor : DESCRIPTORS) {
+            com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor converted = CONVERTED.remove(descriptor);
+            if (converted != null) {
+                com.marrybye.worldclimatecontroller.catalog.BiomeRegistry.remove(converted);
+            }
+        }
         DESCRIPTORS.clear();
+        CONVERTED.clear();
         publish();
     }
 
@@ -101,7 +167,7 @@ public final class BiomeRegistry {
             if (DESCRIPTORS.get(i)
                 .getModId()
                 .equals(modId)) {
-                DESCRIPTORS.remove(i);
+                removeAt(i);
             }
         }
         publish();
