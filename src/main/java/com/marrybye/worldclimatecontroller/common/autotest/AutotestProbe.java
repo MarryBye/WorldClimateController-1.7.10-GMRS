@@ -29,6 +29,8 @@ import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.common.DimensionManager;
 
+import com.marrybye.worldclimatecontroller.WorldClimateController;
+
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -85,9 +87,12 @@ public final class AutotestProbe {
         FMLCommonHandler.instance()
             .bus()
             .register(new AutotestProbe(reportDir, radius, points, dimensions));
-        System.out.println(
-            "[wcc-autotest] registered reportDir=" + reportDir
-                .getAbsolutePath() + " radius=" + radius + " points=" + points.size() + " dimensions=" + dimensions);
+        WorldClimateController.LOG.info(
+            "[wcc-autotest] registered reportDir={} radius={} points={} dimensions={}",
+            reportDir.getAbsolutePath(),
+            Integer.valueOf(radius),
+            Integer.valueOf(points.size()),
+            Boolean.valueOf(dimensions));
     }
 
     /**
@@ -135,13 +140,13 @@ public final class AutotestProbe {
             }
             String[] pair = trimmed.split(",");
             if (pair.length != 2) {
-                System.out.println("[wcc-autotest] ignoring malformed point: " + trimmed);
+                WorldClimateController.LOG.warn("[wcc-autotest] ignoring malformed point: {}", trimmed);
                 continue;
             }
             int x = parseInt(pair[0].trim(), Integer.MIN_VALUE);
             int z = parseInt(pair[1].trim(), Integer.MIN_VALUE);
             if (x == Integer.MIN_VALUE || z == Integer.MIN_VALUE) {
-                System.out.println("[wcc-autotest] ignoring malformed point: " + trimmed);
+                WorldClimateController.LOG.warn("[wcc-autotest] ignoring malformed point: {}", trimmed);
                 continue;
             }
             result.add(new int[] { x, z });
@@ -177,14 +182,13 @@ public final class AutotestProbe {
     }
 
     private void runOnce() {
-        int code = 1;
+        int code;
         String fatal = null;
         try {
             code = runProbe();
         } catch (Throwable throwable) {
             fatal = stackTrace(throwable);
-            System.out.println("[wcc-autotest] FATAL: " + throwable);
-            throwable.printStackTrace(System.out);
+            WorldClimateController.LOG.error("[wcc-autotest] FATAL", throwable);
             try {
                 writeFailureAudit(fatal);
             } catch (Throwable ignored) {}
@@ -193,7 +197,7 @@ public final class AutotestProbe {
         try {
             writeDoneMarker(code, fatal);
         } catch (Throwable throwable) {
-            System.out.println("[wcc-autotest] failed to write done.marker: " + throwable);
+            WorldClimateController.LOG.error("[wcc-autotest] failed to write done.marker", throwable);
         }
         try {
             MinecraftServer server = MinecraftServer.getServer();
@@ -201,7 +205,7 @@ public final class AutotestProbe {
                 server.initiateShutdown();
             }
         } catch (Throwable throwable) {
-            System.out.println("[wcc-autotest] failed to initiate shutdown: " + throwable);
+            WorldClimateController.LOG.error("[wcc-autotest] failed to initiate shutdown", throwable);
         }
     }
 
@@ -229,22 +233,19 @@ public final class AutotestProbe {
         Set<Long> mainChunkKeys = collectChunkKeys(targets, radiusChunks);
         GenerationResult generation = generateChunks(world, mainChunkKeys);
         Metrics metrics = computeMetrics(world, generation, env);
-        metrics.spawnBiome = spawnBiome(world, spawnX, spawnZ, env);
+        metrics.spawnBiome = spawnBiome(world, spawnX, spawnZ);
         metrics.spawnX = spawnX;
         metrics.spawnZ = spawnZ;
 
-        System.out.println(
-            "[wcc-autotest] generated " + metrics.chunksGenerated
-                + " chunks, avg="
-                + AutotestJson.fixed(metrics.avgMs, 3)
-                + "ms p95="
-                + AutotestJson.fixed(metrics.p95Ms, 3)
-                + "ms, present="
-                + metrics.biomeCountPresent
-                + ", exceptions="
-                + generation.exceptions.size());
+        WorldClimateController.LOG.info(
+            "[wcc-autotest] generated {} chunks, avg={}ms p95={}ms, present={}, exceptions={}",
+            Integer.valueOf(metrics.chunksGenerated),
+            AutotestJson.fixed(metrics.avgMs, 3),
+            AutotestJson.fixed(metrics.p95Ms, 3),
+            Integer.valueOf(metrics.biomeCountPresent),
+            Integer.valueOf(generation.exceptions.size()));
         for (String exception : generation.exceptions) {
-            System.out.println("[wcc-autotest] generation exception: " + exception);
+            WorldClimateController.LOG.warn("[wcc-autotest] generation exception: {}", exception);
         }
 
         File catalogFile = new File(reportDir, "catalog.json");
@@ -338,22 +339,18 @@ public final class AutotestProbe {
 
     private static final class BiomeInfo {
 
-        final BiomeGenBase biome;
         final String label;
         final String terrainClass;
         final String role;
-        final String provenance;
         final boolean accepted;
 
         BiomeInfo(BiomeGenBase biome, AutotestEnvironment env) {
-            this.biome = biome;
             this.label = biome == null ? "null"
                 : (biome.biomeName == null ? "unknown" : biome.biomeName) + "#" + biome.biomeID;
             String terrain = biome == null ? null : env.terrainClass(biome);
             this.terrainClass = terrain != null ? terrain : fallbackTerrainClass(biome);
             String envRole = biome == null ? null : env.role(biome);
             this.role = envRole != null ? envRole : fallbackRole(biome);
-            this.provenance = biome == null ? null : env.provenance(biome);
             this.accepted = biome != null && env.isAccepted(biome);
         }
     }
@@ -502,9 +499,6 @@ public final class AutotestProbe {
         final Map<String, String> chunkBiomeHashes = new TreeMap<String, String>();
         String determinismHash = "";
         String spawnBiome = "";
-        String spawnRole = "";
-        int spawnHeight = -1;
-        boolean spawnSuitable;
         int spawnX;
         int spawnZ;
         int memoryUsedMb;
@@ -547,11 +541,9 @@ public final class AutotestProbe {
                 return lz == rz ? 0 : (lz < rz ? -1 : 1);
             }
         });
-        double[][] chunkBiomeData = new double[sortedKeys.size()][];
         int[][] chunkIds = new int[sortedKeys.size()][];
         int[][] chunkHeights = new int[sortedKeys.size()][];
         String[][] chunkTerrain = new String[sortedKeys.size()][];
-        String[][] chunkRole = new String[sortedKeys.size()][];
         WorldChunkManager manager = world.getWorldChunkManager();
         long determinism = 0xcbf29ce484222325L;
         for (int index = 0; index < sortedKeys.size(); index++) {
@@ -625,7 +617,6 @@ public final class AutotestProbe {
             chunkIds[index] = ids;
             chunkHeights[index] = heights;
             chunkTerrain[index] = terrain;
-            chunkRole[index] = roles;
         }
         metrics.biomeCountPresent = metrics.biomeCounts.size();
         metrics.determinismHash = Long.toHexString(determinism);
@@ -639,15 +630,11 @@ public final class AutotestProbe {
                 .longValue();
             int cx = keyX(key);
             int cz = keyZ(key);
-            Chunk chunk = generation.chunks.get(Long.valueOf(key));
             for (int lz = 0; lz < 16; lz++) {
                 for (int lx = 0; lx < 16; lx++) {
                     int i = lx + lz * 16;
                     checkNeighbor(
                         metrics,
-                        generation,
-                        world,
-                        index,
                         keyToIndex,
                         chunkIds,
                         chunkHeights,
@@ -656,16 +643,12 @@ public final class AutotestProbe {
                         cz,
                         lx,
                         lz,
-                        chunk,
                         chunkIds[index][i],
                         chunkHeights[index][i],
                         chunkTerrain[index][i],
                         true);
                     checkNeighbor(
                         metrics,
-                        generation,
-                        world,
-                        index,
                         keyToIndex,
                         chunkIds,
                         chunkHeights,
@@ -674,7 +657,6 @@ public final class AutotestProbe {
                         cz,
                         lx,
                         lz,
-                        chunk,
                         chunkIds[index][i],
                         chunkHeights[index][i],
                         chunkTerrain[index][i],
@@ -685,9 +667,9 @@ public final class AutotestProbe {
         return metrics;
     }
 
-    private static void checkNeighbor(Metrics metrics, GenerationResult generation, World world, int index,
-        Map<Long, Integer> keyToIndex, int[][] chunkIds, int[][] chunkHeights, String[][] chunkTerrain, int cx, int cz,
-        int lx, int lz, Chunk chunk, int biomeA, int heightA, String terrainA, boolean right) {
+    private static void checkNeighbor(Metrics metrics, Map<Long, Integer> keyToIndex, int[][] chunkIds,
+        int[][] chunkHeights, String[][] chunkTerrain, int cx, int cz, int lx, int lz, int biomeA, int heightA,
+        String terrainA, boolean right) {
         int nx = lx + (right ? 1 : 0);
         int nz = lz + (right ? 0 : 1);
         int ncx = cx;
@@ -765,7 +747,7 @@ public final class AutotestProbe {
         return biome == null ? "null" : (biome.biomeName == null ? "unknown" : biome.biomeName) + "#" + biome.biomeID;
     }
 
-    private static String spawnBiome(World world, int spawnX, int spawnZ, AutotestEnvironment env) {
+    private static String spawnBiome(World world, int spawnX, int spawnZ) {
         return label(world.getBiomeGenForCoords(spawnX, spawnZ));
     }
 
@@ -1280,11 +1262,6 @@ public final class AutotestProbe {
         @Override
         public String role(BiomeGenBase biome) {
             return fallbackRole(biome);
-        }
-
-        @Override
-        public String provenance(BiomeGenBase biome) {
-            return "NONE";
         }
 
         @Override

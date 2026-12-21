@@ -50,27 +50,14 @@ public final class BiomeSelector {
         this.biomeRegionSize = Math.max(32.0D, biomeRegionSize);
     }
 
-    public BiomeCatalog getCatalog() {
-        return catalog;
-    }
-
-    public GeneratorAdapter getAdapter() {
-        return adapter;
-    }
-
-    public double getBiomeRegionSize() {
-        return biomeRegionSize;
-    }
-
     public SelectionResult select(PlacementContext context, SelectionMetrics metrics) {
         if (context == null) {
-            return SelectionResult.vanillaFallback(null, "null-context");
+            return SelectionResult.vanillaFallback(null);
         }
         BiomeGenBase source = context.getVanillaSource();
         List<BiomeDescriptor> all = catalog.getDescriptors();
         if (all.isEmpty()) {
-            SelectionResult fallback = SelectionResult
-                .vanillaFallback(fallbackBiome(source, context.getRole()), "empty-catalog");
+            SelectionResult fallback = SelectionResult.vanillaFallback(fallbackBiome(source, context.getRole()));
             if (metrics != null) {
                 metrics.record(context, fallback);
             }
@@ -113,8 +100,7 @@ public final class BiomeSelector {
             }
         }
         if (count == 0) {
-            SelectionResult fallback = SelectionResult
-                .vanillaFallback(fallbackBiome(source, context.getRole()), "no-candidates");
+            SelectionResult fallback = SelectionResult.vanillaFallback(fallbackBiome(source, context.getRole()));
             if (metrics != null) {
                 metrics.record(context, fallback);
             }
@@ -123,18 +109,18 @@ public final class BiomeSelector {
 
         // Rare pass: coherent low-probability gate evaluated on the world grid, not per-block white noise.
         boolean rareGate = rareGate(context);
-        SelectionResult rareResult = rareCount > 0 ? selectFrom(s, count, true, context, metrics) : null;
+        SelectionResult rareResult = rareCount > 0 ? selectFrom(s, count, true, context) : null;
         SelectionResult result;
         if (rareResult != null && rareGate) {
             result = rareResult;
         } else {
-            SelectionResult normalResult = nonRareCount > 0 ? selectFrom(s, count, false, context, metrics) : null;
+            SelectionResult normalResult = nonRareCount > 0 ? selectFrom(s, count, false, context) : null;
             if (normalResult != null) {
                 result = normalResult;
             } else if (rareResult != null) {
                 result = rareResult;
             } else {
-                result = SelectionResult.vanillaFallback(fallbackBiome(source, context.getRole()), "no-candidates");
+                result = SelectionResult.vanillaFallback(fallbackBiome(source, context.getRole()));
             }
         }
         if (metrics != null) {
@@ -154,8 +140,7 @@ public final class BiomeSelector {
         }
     }
 
-    private SelectionResult selectFrom(Scratch s, int count, boolean rareOnly, PlacementContext context,
-        SelectionMetrics metrics) {
+    private SelectionResult selectFrom(Scratch s, int count, boolean rareOnly, PlacementContext context) {
         Candidate[] candidates = s.candidates;
         // 1. Find minimum total penalty among matching rarity class.
         double minPenalty = Double.MAX_VALUE;
@@ -250,15 +235,7 @@ public final class BiomeSelector {
         BiomeDescriptor chosen = best.descriptor;
         boolean expandedClass = best.classCost > 0;
         boolean relaxedClimate = best.climatePenalty > 1.0D;
-        return new SelectionResult(
-            chosen,
-            chosen.getBiome(),
-            false,
-            expandedClass,
-            relaxedClimate,
-            rareOnly,
-            best.classCost,
-            best.climatePenalty);
+        return new SelectionResult(chosen, chosen.getBiome(), false, expandedClass, relaxedClimate, rareOnly);
     }
 
     private boolean rareGate(PlacementContext context) {

@@ -163,10 +163,6 @@ final class PreviewEngine {
     private int rasterRow;
     private final double[] climateScratch = new double[2];
 
-    PreviewEngine(long seed, PreviewDataSource source, int regionSizeChunks) {
-        this(syntheticInfo(seed), source, regionSizeChunks);
-    }
-
     PreviewEngine(WorldSyncInfo info, PreviewDataSource source, int regionSizeChunks) {
         this.source = source;
         this.regionSizeChunks = Math.max(1, regionSizeChunks);
@@ -256,26 +252,6 @@ final class PreviewEngine {
 
     boolean consumeDirty() {
         return dirty.compareAndSet(true, false);
-    }
-
-    double temperatureAt(int blockX, int blockZ, PreviewColumn column) {
-        if (climateMap != null) {
-            return climateMap.getTemperature(blockX, blockZ);
-        }
-        if (column != null && column.getBiome() != null) {
-            return ClimateRules.vanillaBiomeTemperatureToWcc(column.getBiome().temperature);
-        }
-        return 0.0D;
-    }
-
-    double humidityAt(int blockX, int blockZ, PreviewColumn column) {
-        if (climateMap != null) {
-            return climateMap.getHumidity(blockX, blockZ);
-        }
-        if (column != null && column.getBiome() != null) {
-            return ClimateRules.vanillaRainfallToHumidity(column.getBiome().rainfall);
-        }
-        return 0.0D;
     }
 
     void close() {

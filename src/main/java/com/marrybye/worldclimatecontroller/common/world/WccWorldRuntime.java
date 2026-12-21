@@ -13,7 +13,6 @@ public final class WccWorldRuntime implements AutoCloseable {
     private volatile WorldSyncInfo syncInfo;
     private final BiomeCatalog catalog;
     private final GeneratorAdapter adapter;
-    private final BiomeSelector selector;
     private final ClimateMap climateMap;
     private final LayerSelectionContext layerContext;
 
@@ -22,9 +21,10 @@ public final class WccWorldRuntime implements AutoCloseable {
         this.syncInfo = syncInfo;
         this.catalog = catalog;
         this.adapter = adapter;
-        this.selector = adapter == null ? null : new BiomeSelector(catalog, adapter, syncInfo.getBiomeRegionSize());
         this.climateMap = climateMap;
         if (climateMap != null) {
+            BiomeSelector selector = adapter == null ? null
+                : new BiomeSelector(catalog, adapter, syncInfo.getBiomeRegionSize());
             this.layerContext = new LayerSelectionContext(
                 syncInfo.getSeed(),
                 0,
@@ -52,24 +52,12 @@ public final class WccWorldRuntime implements AutoCloseable {
         return syncInfo.getMode();
     }
 
-    public long getSeed() {
-        return syncInfo.getSeed();
-    }
-
-    public String getWorldTypeId() {
-        return syncInfo.getWorldTypeId();
-    }
-
     public BiomeCatalog getCatalog() {
         return catalog;
     }
 
     public GeneratorAdapter getAdapter() {
         return adapter;
-    }
-
-    public BiomeSelector getSelector() {
-        return selector;
     }
 
     public ClimateMap getClimateMap() {
@@ -82,15 +70,6 @@ public final class WccWorldRuntime implements AutoCloseable {
 
     public boolean usesWccClimate() {
         return getMode() == GeneratorMode.WRAP || getMode() == GeneratorMode.NATIVE;
-    }
-
-    /** Deterministic WCC raw temperature at block columns in WRAP/NATIVE modes; NaN when the mode is PASSIVE. */
-    public double getTemperature(int blockX, int blockZ) {
-        return climateMap == null ? Double.NaN : climateMap.getTemperature(blockX, blockZ);
-    }
-
-    public double getHumidity(int blockX, int blockZ) {
-        return climateMap == null ? Double.NaN : climateMap.getHumidity(blockX, blockZ);
     }
 
     @Override

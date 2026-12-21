@@ -35,13 +35,6 @@ public final class ClimateModel {
     public static final float HUM_2_MAX = 0.10F;
     public static final float HUM_3_MAX = 0.30F;
 
-    // Exact 26.4 ShiftNoiseFunction constants.
-    private static final double COORD_SCALE = 0.25D;
-    private static final double SHIFT_VALUE_FACTOR = 4.0D;
-
-    private final DoublePerlinNoise shiftNoise;
-    private final DoublePerlinNoise temperatureNoise;
-    private final DoublePerlinNoise humidityNoise;
     private final Simplex2D frozenLarge0;
     private final Simplex2D frozenLarge1;
     private final Simplex2D frozenLarge2;
@@ -51,18 +44,6 @@ public final class ClimateModel {
     private final double scaleMultiplier;
     /** Canonical climate map backing temperature/humidity queries (kept for legacy API compatibility). */
     private final com.marrybye.worldclimatecontroller.core.ClimateMap climateMap;
-
-    /**
-     * Per-thread fixed-size zero-GC cache quantized to Minecraft 26.4's 4x4 quart biome grid ({@code x >> 2, z >> 2}).
-     * Eliminates ~94% of redundant 3D Perlin evaluations during chunk generation without any map resizing or GC churn.
-     */
-    private final ThreadLocal<QuartCache> quartCache = new ThreadLocal<QuartCache>() {
-
-        @Override
-        protected QuartCache initialValue() {
-            return new QuartCache();
-        }
-    };
 
     public ClimateModel(long seed, int climateVariation) {
         this(
@@ -78,23 +59,6 @@ public final class ClimateModel {
 
     ClimateModel(long seed, int climateVariation, com.marrybye.worldclimatecontroller.core.ClimateMap climateMap) {
         this.climateMap = climateMap;
-        // 26.4 NoiseData.bootstrap / registerBiomeNoises parameters:
-        // SHIFT: firstOctave = -3, amplitudes = [1.0, 1.0, 1.0, 0.0]
-        // TEMPERATURE: firstOctave = -10, amplitudes = [1.5, 0.0, 1.0, 0.0, 0.0, 0.0]
-        // VEGETATION (humidity): firstOctave = -8, amplitudes = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
-        this.shiftNoise = new DoublePerlinNoise(
-            seed ^ 0x6A09E667F3BCC909L,
-            -3,
-            new double[] { 1.0D, 1.0D, 1.0D, 0.0D });
-        this.temperatureNoise = new DoublePerlinNoise(
-            seed ^ 0xBB67AE8584CAA73BL,
-            -10,
-            new double[] { 1.5D, 0.0D, 1.0D, 0.0D, 0.0D, 0.0D });
-        this.humidityNoise = new DoublePerlinNoise(
-            seed ^ 0x3C6EF372FE94F82BL,
-            -8,
-            new double[] { 1.0D, 1.0D, 0.0D, 0.0D, 0.0D, 0.0D });
-
         // 26.4 Biome.FROZEN_TEMPERATURE_NOISE (octaves -2, -1, 0 -> freq 0.25, 0.5, 1.0) & BIOME_INFO_NOISE.
         this.frozenLarge0 = new Simplex2D(seed ^ 3456L);
         this.frozenLarge1 = new Simplex2D((seed ^ 3456L) + 1013904223L);
@@ -141,47 +105,13 @@ public final class ClimateModel {
         return (float) heightTemperatureNoise.sample(x, z) * 8.0F;
     }
 
-    /**
-     * Evaluates both temperature and humidity with a single domain-shift lookup on 26.4's 4x4 quart grid.
-     *
-     * @param out array of length >= 2: {@code out[0] = temperature}, {@code out[1] = humidity}
-     */
+    /** Evaluates both temperature and humidity from one canonical climate map lookup. */
     public void sampleClimate(int blockX, int blockZ, float[] out) {
         double[] sample = new double[2];
         climateMap.sampleClimate(blockX, blockZ, sample);
         if (out != null && out.length >= 2) {
             out[0] = (float) sample[0];
             out[1] = (float) sample[1];
-        }
-    }
-
-    private void fillSlot(QuartCache c, int slot, long key, int qx, int qz) {
-        // Sample center of the 4x4 quart cell (matching 26.4 QuartPos.toBlock(q) + 2).
-        double sx = ((qx << 2) + 2) * COORD_SCALE * scaleMultiplier;
-        double sz = ((qz << 2) + 2) * COORD_SCALE * scaleMultiplier;
-        double shiftX = shiftNoise.sample(sx, 0.0D, sz) * SHIFT_VALUE_FACTOR;
-        double shiftZ = shiftNoise.sample(sz, sx, 0.0D) * SHIFT_VALUE_FACTOR;
-        double wx = sx + shiftX;
-        double wz = sz + shiftZ;
-        c.keys[slot] = key;
-        c.temps[slot] = (float) temperatureNoise.sample(wx, 0.0D, wz);
-        c.hums[slot] = (float) humidityNoise.sample(wx, 0.0D, wz);
-    }
-
-    private static int mixSlot(int qx, int qz) {
-        return ((qx * 73856093) ^ (qz * 19349663)) & QuartCache.MASK;
-    }
-
-    private static final class QuartCache {
-
-        private static final int SIZE = 4096;
-        private static final int MASK = SIZE - 1;
-        final long[] keys = new long[SIZE];
-        final float[] temps = new float[SIZE];
-        final float[] hums = new float[SIZE];
-
-        QuartCache() {
-            java.util.Arrays.fill(keys, Long.MIN_VALUE);
         }
     }
 
@@ -232,167 +162,6 @@ public final class ClimateModel {
             return small < 0.8D;
         }
         return false;
-    }
-
-    /**
-     * Double-Perlin octave stack matching Minecraft 26.4 {@code NormalNoise.createParity}.
-     */
-    private static final class DoublePerlinNoise {
-
-        private static final double INPUT_FACTOR = 1.0181268882175227D;
-
-        private final OctavePerlin first;
-        private final OctavePerlin second;
-        private final double valueFactor;
-
-        DoublePerlinNoise(long seed, int firstOctave, double[] amplitudes) {
-            Random rand = new Random(seed);
-            this.first = new OctavePerlin(rand.nextLong(), firstOctave, amplitudes);
-            this.second = new OctavePerlin(rand.nextLong(), firstOctave, amplitudes);
-
-            int minIdx = Integer.MAX_VALUE;
-            int maxIdx = Integer.MIN_VALUE;
-            for (int i = 0; i < amplitudes.length; i++) {
-                if (amplitudes[i] != 0.0D) {
-                    if (i < minIdx) minIdx = i;
-                    if (i > maxIdx) maxIdx = i;
-                }
-            }
-            int span = maxIdx >= minIdx ? (maxIdx - minIdx + 1) : 1;
-            double expectedDeviation = 0.1D * (1.0D + 1.0D / span);
-            this.valueFactor = (1.0D / 6.0D) / expectedDeviation;
-        }
-
-        double sample(double x, double y, double z) {
-            double x2 = x * INPUT_FACTOR;
-            double y2 = y * INPUT_FACTOR;
-            double z2 = z * INPUT_FACTOR;
-            return (first.sample(x, y, z) + second.sample(x2, y2, z2)) * valueFactor;
-        }
-    }
-
-    private static final class OctavePerlin {
-
-        private final ImprovedPerlin[] octaves;
-        private final double[] frequencies;
-        private final double[] ampWeights;
-
-        OctavePerlin(long seed, int firstOctave, double[] amplitudes) {
-            Random rand = new Random(seed);
-            int n = amplitudes.length;
-            double highestFactor = Math.pow(2.0D, n - 1) / (Math.pow(2.0D, n) - 1.0D);
-            int active = 0;
-            for (double a : amplitudes) {
-                if (a != 0.0D) active++;
-            }
-            this.octaves = new ImprovedPerlin[active];
-            this.frequencies = new double[active];
-            this.ampWeights = new double[active];
-
-            int idx = 0;
-            double freq = Math.pow(2.0D, firstOctave);
-            double ampFactor = highestFactor;
-            for (int i = 0; i < n; i++) {
-                long octSeed = rand.nextLong();
-                if (amplitudes[i] != 0.0D) {
-                    this.octaves[idx] = new ImprovedPerlin(octSeed);
-                    this.frequencies[idx] = freq;
-                    this.ampWeights[idx] = amplitudes[i] * ampFactor;
-                    idx++;
-                }
-                freq *= 2.0D;
-                ampFactor *= 0.5D;
-            }
-        }
-
-        double sample(double x, double y, double z) {
-            double sum = 0.0D;
-            for (int i = 0; i < octaves.length; i++) {
-                double f = frequencies[i];
-                sum += octaves[i].noise(x * f, y * f, z * f) * ampWeights[i];
-            }
-            return sum;
-        }
-    }
-
-    /** Thread-safe improved Perlin noise (Ken Perlin 2002 / Minecraft {@code ImprovedNoise}). */
-    private static final class ImprovedPerlin {
-
-        private final int[] p = new int[512];
-        private final double xo;
-        private final double yo;
-        private final double zo;
-
-        ImprovedPerlin(long seed) {
-            Random rand = new Random(seed);
-            this.xo = rand.nextDouble() * 256.0D;
-            this.yo = rand.nextDouble() * 256.0D;
-            this.zo = rand.nextDouble() * 256.0D;
-            int[] perm = new int[256];
-            for (int i = 0; i < 256; i++) perm[i] = i;
-            for (int i = 0; i < 256; i++) {
-                int j = rand.nextInt(256 - i) + i;
-                int tmp = perm[i];
-                perm[i] = perm[j];
-                perm[j] = tmp;
-            }
-            for (int i = 0; i < 512; i++) p[i] = perm[i & 255];
-        }
-
-        double noise(double x, double y, double z) {
-            double dx = x + xo;
-            double dy = y + yo;
-            double dz = z + zo;
-            int xi = floor(dx);
-            int yi = floor(dy);
-            int zi = floor(dz);
-            double xf = dx - xi;
-            double yf = dy - yi;
-            double zf = dz - zi;
-            int X = xi & 255;
-            int Y = yi & 255;
-            int Z = zi & 255;
-
-            double u = fade(xf);
-            double v = fade(yf);
-            double w = fade(zf);
-
-            int a = p[X] + Y;
-            int aa = p[a] + Z;
-            int ab = p[a + 1] + Z;
-            int b = p[X + 1] + Y;
-            int ba = p[b] + Z;
-            int bb = p[b + 1] + Z;
-
-            double x00 = lerp(u, grad(p[aa], xf, yf, zf), grad(p[ba], xf - 1.0D, yf, zf));
-            double x10 = lerp(u, grad(p[ab], xf, yf - 1.0D, zf), grad(p[bb], xf - 1.0D, yf - 1.0D, zf));
-            double x01 = lerp(u, grad(p[aa + 1], xf, yf, zf - 1.0D), grad(p[ba + 1], xf - 1.0D, yf, zf - 1.0D));
-            double x11 = lerp(
-                u,
-                grad(p[ab + 1], xf, yf - 1.0D, zf - 1.0D),
-                grad(p[bb + 1], xf - 1.0D, yf - 1.0D, zf - 1.0D));
-            return lerp(w, lerp(v, x00, x10), lerp(v, x01, x11));
-        }
-
-        private static int floor(double v) {
-            int i = (int) v;
-            return v < i ? i - 1 : i;
-        }
-
-        private static double fade(double t) {
-            return t * t * t * (t * (t * 6.0D - 15.0D) + 10.0D);
-        }
-
-        private static double lerp(double t, double a, double b) {
-            return a + t * (b - a);
-        }
-
-        private static double grad(int hash, double x, double y, double z) {
-            int h = hash & 15;
-            double u = h < 8 ? x : y;
-            double v = h < 4 ? y : (h == 12 || h == 14 ? x : z);
-            return ((h & 1) == 0 ? u : -u) + ((h & 2) == 0 ? v : -v);
-        }
     }
 
     /** Thread-safe 2D Simplex noise matching Minecraft's {@code SimplexNoise} for frozen ocean leads. */

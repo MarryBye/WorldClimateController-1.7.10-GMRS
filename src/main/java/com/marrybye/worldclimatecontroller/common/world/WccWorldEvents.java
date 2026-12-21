@@ -23,6 +23,7 @@ import com.marrybye.worldclimatecontroller.catalog.ForeignOwnerTracker;
 import com.marrybye.worldclimatecontroller.catalog.GeneratorAdapter;
 import com.marrybye.worldclimatecontroller.catalog.GeneratorAdapters;
 import com.marrybye.worldclimatecontroller.catalog.GeneratorMode;
+import com.marrybye.worldclimatecontroller.common.UnknownBiomeReporter;
 import com.marrybye.worldclimatecontroller.common.gen.LayerBuilder;
 import com.marrybye.worldclimatecontroller.core.ClimateParams;
 
@@ -334,6 +335,7 @@ public final class WccWorldEvents {
     public static void onServerStopping() {
         LayerBuilder.clearPendingWorld();
         ForeignOwnerTracker.clear();
+        UnknownBiomeReporter.clear();
         WorldRuntimeRegistry.clear();
         WorldRuntimeRegistry.clearClientSyncInfo();
     }

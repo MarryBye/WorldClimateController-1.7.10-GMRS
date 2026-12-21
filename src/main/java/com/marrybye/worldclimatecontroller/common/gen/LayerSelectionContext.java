@@ -46,20 +46,8 @@ public final class LayerSelectionContext {
         this.metrics = metrics;
     }
 
-    public long getSeed() {
-        return seed;
-    }
-
-    public ClimateMap getClimateMap() {
-        return climateMap;
-    }
-
     public BiomeCatalog getCatalog() {
         return catalog;
-    }
-
-    public BiomeSelector getSelector() {
-        return selector;
     }
 
     public BiomeRole roleForSource(BiomeGenBase source) {

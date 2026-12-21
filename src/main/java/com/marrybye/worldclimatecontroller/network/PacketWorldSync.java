@@ -21,10 +21,6 @@ public final class PacketWorldSync implements IMessage {
         this.info = info;
     }
 
-    public WorldSyncInfo getInfo() {
-        return info;
-    }
-
     @Override
     public void fromBytes(ByteBuf buf) {
         this.info = WorldSyncInfo.readFrom(buf);

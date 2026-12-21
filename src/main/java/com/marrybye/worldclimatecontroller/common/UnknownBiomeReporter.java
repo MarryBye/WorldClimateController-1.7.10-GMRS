@@ -32,11 +32,6 @@ public final class UnknownBiomeReporter {
         }
     }
 
-    public static boolean wasReported(BiomeGenBase source, int sourceId) {
-        String sourceKey = source == null ? "id:" + sourceId : sourceId + ":" + source.biomeName;
-        return REPORTED.contains(sourceKey);
-    }
-
     public static void clear() {
         REPORTED.clear();
     }

@@ -1,6 +1,5 @@
 package com.marrybye.worldclimatecontroller.catalog;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
@@ -89,10 +88,6 @@ public final class BiomeDescriptor {
 
     public static Builder builder(BiomeGenBase biome, String owner) {
         return new Builder(biome, owner);
-    }
-
-    public static Builder builder(BiomeGenBase biome) {
-        return new Builder(biome, "unknown");
     }
 
     public Builder toBuilder() {
@@ -269,21 +264,6 @@ public final class BiomeDescriptor {
         return maxTerrainHeight;
     }
 
-    /** Legacy alias for {@link #getOwner()}. */
-    public String getModId() {
-        return owner;
-    }
-
-    /** Legacy stable key format used by older preview/color registry sorting. */
-    public String stableKey() {
-        return (biome == null ? 0 : biome.biomeID) + ":"
-            + (biome == null ? "" : biome.biomeName)
-            + ":"
-            + owner
-            + ":"
-            + profileKey;
-    }
-
     public int getGrassColor() {
         return grassColor;
     }
@@ -423,13 +403,6 @@ public final class BiomeDescriptor {
             return this;
         }
 
-        public Builder role(BiomeRole role) {
-            if (role != null) {
-                this.roles.add(role);
-            }
-            return this;
-        }
-
         /** Inclusive temperature band range, 0 (FROZEN) through 4 (HOT). */
         public Builder temperatureBands(int minBand, int maxBand) {
             int low = ClimateBands.clampBand(Math.min(minBand, maxBand));
@@ -491,11 +464,6 @@ public final class BiomeDescriptor {
 
         public Builder rare(boolean rare) {
             this.rare = rare;
-            return this;
-        }
-
-        public Builder rare() {
-            this.rare = true;
             return this;
         }
 
@@ -591,9 +559,5 @@ public final class BiomeDescriptor {
         public BiomeDescriptor build() {
             return new BiomeDescriptor(this);
         }
-    }
-
-    static Set<String> asSet(String... values) {
-        return new LinkedHashSet<String>(Arrays.asList(values));
     }
 }

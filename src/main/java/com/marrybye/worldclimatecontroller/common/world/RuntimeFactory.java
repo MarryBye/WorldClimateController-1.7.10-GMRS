@@ -2,12 +2,9 @@ package com.marrybye.worldclimatecontroller.common.world;
 
 import java.io.File;
 
-import net.minecraft.world.WorldType;
-
 import com.marrybye.worldclimatecontroller.catalog.BiomeCatalog;
 import com.marrybye.worldclimatecontroller.catalog.BiomeCatalogBuilder;
 import com.marrybye.worldclimatecontroller.catalog.GeneratorAdapter;
-import com.marrybye.worldclimatecontroller.catalog.GeneratorAdapters;
 import com.marrybye.worldclimatecontroller.catalog.GeneratorMode;
 import com.marrybye.worldclimatecontroller.compat.CompatBridges;
 import com.marrybye.worldclimatecontroller.core.ClimateMap;
@@ -43,17 +40,6 @@ public final class RuntimeFactory {
             map = null;
         }
         return new WccWorldRuntime(info, catalog, adapter, map);
-    }
-
-    public static WccWorldRuntime createServerRuntime(WccWorldData data, WorldType worldType, long seed,
-        BiomeCatalog catalog, GeneratorAdapter adapter, ClimateMap reusableMap) {
-        WorldSyncInfo info = data.toSyncInfo(seed, worldType);
-        GeneratorAdapter effectiveAdapter = adapter != null ? adapter : GeneratorAdapters.select(worldType, seed);
-        if (info.getMode() == GeneratorMode.WRAP && effectiveAdapter == null) {
-            // Safety: WRAP is never allowed without a generator adapter; fall back to PASSIVE.
-            info = info.withModeAndReason(GeneratorMode.PASSIVE, "unsupported-world-type");
-        }
-        return create(info, catalog, effectiveAdapter, reusableMap);
     }
 
     public static BiomeCatalog buildCatalog(File configDir) {

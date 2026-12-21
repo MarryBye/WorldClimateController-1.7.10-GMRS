@@ -96,7 +96,7 @@ public class BiomeCatalogAndJsonTest {
         assertTrue(test.getWeight() > 0.0D && test.getWeight() <= 0.5D);
         assertEquals(TerrainClass.PLAINS, test.getTerrainClass());
 
-        // Compare auto descriptors with built-in vanilla descriptors for key biomes.
+        // Compare auto descriptors with built-in vanilla descriptors for key biomes
         List<BiomeDescriptor> builtin = VanillaDescriptors.build();
         BiomeDescriptor builtinPlains = find(builtin, BiomeGenBase.plains);
         BiomeDescriptor builtinDesert = find(builtin, BiomeGenBase.desert);
@@ -275,8 +275,7 @@ public class BiomeCatalogAndJsonTest {
         BiomeDescriptor plains = catalog.getDescriptor(BiomeGenBase.plains);
         assertNotNull(plains);
         assertEquals(DescriptorProvenance.JSON, plains.getProvenance());
-        assertEquals(DescriptorProvenance.JSON, plains.getProvenance());
-        // Invalid weight/rare etc. are ignored; defaults from the previous descriptor remain valid.
+        // Invalid weight, rare and other field types are ignored; defaults from the previous descriptor remain valid.
         assertTrue(plains.getWeight() >= 0.0D);
         assertFalse(plains.isRare());
         assertTrue(

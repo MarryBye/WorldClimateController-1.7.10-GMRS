@@ -25,29 +25,35 @@ import cpw.mods.fml.common.event.FMLServerStoppingEvent;
     guiFactory = "com.marrybye.worldclimatecontroller.client.ClimateConfigScreenFactory",
     acceptedMinecraftVersions = "[1.7.10]",
     acceptableRemoteVersions = "*",
-    dependencies = "required-after:gtnhlib@[0.12.17,);required-after:unimixins;required-after:hodgepodge@[2.8.23,);"
-        + "required-after:lwjgl3ify@[3.1.1,);required-after:mbui;after:angelica")
+    dependencies = "required-after:unimixins@[0.3.2,);required-after:mbui@[2.1.0,)")
 public class WorldClimateController {
 
     public static final String MODID = "worldclimatecontroller";
     public static final String NAME = "World Climate Controller";
     public static final Logger LOG = LogManager.getLogger(MODID);
 
+    /** Writes a diagnostic message only when debug logging is enabled in the mod configuration. */
+    public static void debugLog(String message, Object... args) {
+        if (Config.debugLogging) {
+            LOG.info("[debug] " + message, args);
+        }
+    }
+
+    /** Writes a diagnostic exception only when debug logging is enabled in the mod configuration. */
+    public static void debugLog(String message, Throwable throwable) {
+        if (Config.debugLogging) {
+            LOG.info("[debug] " + message, throwable);
+        }
+    }
+
     @SidedProxy(
         clientSide = "com.marrybye.worldclimatecontroller.ClientProxy",
         serverSide = "com.marrybye.worldclimatecontroller.CommonProxy")
     public static CommonProxy proxy;
 
-    private static boolean initialized;
-
-    public static boolean isInitialized() {
-        return initialized;
-    }
-
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         Config.synchronizeConfiguration(event.getSuggestedConfigurationFile());
-        initialized = true;
         proxy.preInit(event);
     }
 

@@ -1,6 +1,5 @@
 package com.marrybye.worldclimatecontroller.common.world;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -80,10 +79,6 @@ public final class WorldRuntimeRegistry {
         }
     }
 
-    public static WorldSyncInfo getClientSyncInfo() {
-        return clientSyncInfo;
-    }
-
     public static void clearClientSyncInfo() {
         clientSyncInfo = null;
     }
@@ -97,7 +92,7 @@ public final class WorldRuntimeRegistry {
         if (clientWorld == null || clientWorld.provider == null || clientWorld.provider.dimensionId != 0) {
             return null;
         }
-        BiomeCatalog catalog = RuntimeFactory.buildCatalog(configDir());
+        BiomeCatalog catalog = RuntimeFactory.buildCatalog(Config.getConfigDir());
         WorldType type = WorldType.parseWorldType(info.getWorldTypeId());
         GeneratorAdapter adapter = GeneratorAdapters.select(type, info.getSeed());
         WorldSyncInfo effective = info;
@@ -128,10 +123,5 @@ public final class WorldRuntimeRegistry {
 
     public static void onClientDisconnect() {
         clientSyncInfo = null;
-    }
-
-    public static File configDir() {
-        File file = Config.getConfigFile();
-        return file == null ? null : file.getParentFile();
     }
 }

@@ -31,10 +31,6 @@ public final class GeneratorAdapters {
         ADAPTERS.add(0, adapter);
     }
 
-    public static synchronized List<GeneratorAdapter> all() {
-        return new ArrayList<GeneratorAdapter>(ADAPTERS);
-    }
-
     public static synchronized GeneratorAdapter select(WorldType type, long seed) {
         if (type == null) {
             type = WorldType.DEFAULT;
@@ -49,10 +45,5 @@ public final class GeneratorAdapters {
             }
         }
         return null;
-    }
-
-    public static synchronized void clearCustomAdapters() {
-        ADAPTERS.clear();
-        ADAPTERS.add(new VanillaGeneratorAdapter());
     }
 }

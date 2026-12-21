@@ -24,7 +24,6 @@ public final class WccBaseLayer extends GenLayer {
 
     private static final int SELECTION_CACHE_LIMIT = 65536;
 
-    private final long worldSeed;
     private final LayerSelectionContext context;
     private final int cellSizeBlocks;
     /**
@@ -42,14 +41,9 @@ public final class WccBaseLayer extends GenLayer {
      */
     public WccBaseLayer(long seed, GenLayer originalBaseLayer, LayerSelectionContext context, int cellSizeBlocks) {
         super(seed);
-        this.worldSeed = seed;
         this.parent = originalBaseLayer;
         this.context = context;
         this.cellSizeBlocks = cellSizeBlocks <= 0 ? 64 : cellSizeBlocks;
-    }
-
-    public LayerSelectionContext getContext() {
-        return context;
     }
 
     public int getCellSizeBlocks() {
@@ -99,10 +93,6 @@ public final class WccBaseLayer extends GenLayer {
             }
         }
         return output;
-    }
-
-    public long getWorldSeed() {
-        return worldSeed;
     }
 
     private static long cacheKey(int cellX, int cellZ, int sourceId) {

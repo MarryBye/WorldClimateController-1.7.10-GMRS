@@ -28,11 +28,6 @@ public final class ClimateRules {
         return !canTemperatureBandsNeighbour(bandA, bandB);
     }
 
-    /** Smallest number of intermediate bands between two bands (0 when equal). */
-    public static int transitionDistance(int bandA, int bandB) {
-        return Math.abs(ClimateBands.clampBand(bandA) - ClimateBands.clampBand(bandB));
-    }
-
     /**
      * Maps vanilla's biome temperature scale (0..2, snow threshold 0.15) to WCC's [-1, 1] scale so that the vanilla
      * snow threshold 0.15 corresponds to WCC's snow threshold -0.30. Used only by the PASSIVE mode API.

@@ -1,6 +1,5 @@
 package com.marrybye.worldclimatecontroller.common.autotest;
 
-import java.util.Locale;
 import java.util.Map;
 
 import net.minecraft.world.World;
@@ -19,12 +18,10 @@ import com.marrybye.worldclimatecontroller.common.world.WorldSyncInfo;
 /** Connects the generic dependency-free autotest probe to WCC's runtime catalog and world mode data. */
 public final class WccAutotestBridge implements AutotestEnvironment {
 
-    private final World world;
     private final WccWorldRuntime runtime;
     private final BiomeCatalog catalog;
 
-    private WccAutotestBridge(World world, WccWorldRuntime runtime, BiomeCatalog catalog) {
-        this.world = world;
+    private WccAutotestBridge(WccWorldRuntime runtime, BiomeCatalog catalog) {
         this.runtime = runtime;
         this.catalog = catalog;
     }
@@ -40,7 +37,7 @@ public final class WccAutotestBridge implements AutotestEnvironment {
                 catalog = BiomeCatalog.empty();
             }
         }
-        return new WccAutotestBridge(world, runtime, catalog);
+        return new WccAutotestBridge(runtime, catalog);
     }
 
     private WorldSyncInfo info() {
@@ -86,14 +83,6 @@ public final class WccAutotestBridge implements AutotestEnvironment {
         BiomeDescriptor descriptor = descriptor(biome);
         return descriptor == null ? null
             : descriptor.getPrimaryRole()
-                .name();
-    }
-
-    @Override
-    public String provenance(BiomeGenBase biome) {
-        BiomeDescriptor descriptor = descriptor(biome);
-        return descriptor == null ? null
-            : descriptor.getProvenance()
                 .name();
     }
 
@@ -310,9 +299,5 @@ public final class WccAutotestBridge implements AutotestEnvironment {
         }
         out.append("]")
             .append(comma ? ",\n" : "\n");
-    }
-
-    static String lower(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.ROOT);
     }
 }

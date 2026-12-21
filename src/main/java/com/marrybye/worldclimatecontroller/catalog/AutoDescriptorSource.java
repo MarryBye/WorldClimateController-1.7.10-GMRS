@@ -29,16 +29,6 @@ public final class AutoDescriptorSource implements DescriptorSource {
     public static final String OWNER = "auto";
 
     @Override
-    public String getName() {
-        return "auto";
-    }
-
-    @Override
-    public DescriptorProvenance getProvenance() {
-        return DescriptorProvenance.AUTO;
-    }
-
-    @Override
     public List<BiomeDescriptor> collect() {
         return collect(null);
     }
@@ -118,7 +108,7 @@ public final class AutoDescriptorSource implements DescriptorSource {
                 }
                 continue;
             }
-            BiomeDescriptor descriptor = describe(biome, weights, bands, oceanBiomes, unknownType[0], stats);
+            BiomeDescriptor descriptor = describe(biome, weights, bands, oceanBiomes, unknownType[0]);
             if (descriptor != null) {
                 result.add(descriptor);
             }
@@ -128,7 +118,7 @@ public final class AutoDescriptorSource implements DescriptorSource {
 
     private static BiomeDescriptor describe(BiomeGenBase biome, IdentityHashMap<BiomeGenBase, Integer> weights,
         IdentityHashMap<BiomeGenBase, int[]> bands, IdentityHashMap<BiomeGenBase, Boolean> oceanBiomes,
-        boolean unknownManagerType, CatalogStats.Builder stats) {
+        boolean unknownManagerType) {
         if (biome instanceof BiomeGenMutated || biome.biomeID >= 128) {
             // Vanilla mutation variants are produced by GenLayerHills/RareBiome after base selection. Give them a
             // valid descriptor so they are never "unknown", but practically zero selection weight.

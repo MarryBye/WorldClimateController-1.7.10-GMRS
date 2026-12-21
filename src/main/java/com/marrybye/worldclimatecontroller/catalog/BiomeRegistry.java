@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import net.minecraft.world.biome.BiomeGenBase;
-
 /**
  * Explicit Java/IMC descriptor registrations. Explicit descriptors have {@link DescriptorProvenance#API} priority and
  * replace lower-priority auto/bridge descriptors for the same biome. JSON overrides still win over all API
@@ -45,18 +43,6 @@ public final class BiomeRegistry {
         }
         DESCRIPTORS.add(descriptor);
         publish();
-    }
-
-    public static synchronized boolean contains(BiomeGenBase biome) {
-        if (biome == null) {
-            return false;
-        }
-        for (BiomeDescriptor descriptor : DESCRIPTORS) {
-            if (descriptor.getBiome() == biome) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Removes one exact descriptor instance (used when a legacy registration is replaced or cleared). */

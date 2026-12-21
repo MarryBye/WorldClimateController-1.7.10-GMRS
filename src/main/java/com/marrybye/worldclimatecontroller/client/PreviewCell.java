@@ -81,19 +81,11 @@ final class PreviewCell {
         return error != null;
     }
 
-    BiomeGenBase dominantBiome() {
-        return biomes.isEmpty() ? null : biomes.get(0).biome;
-    }
-
     boolean spansTemperature() {
         return sampleCount > 0 && maxTemperature - minTemperature > 0.002F;
     }
 
     boolean spansHeight() {
         return sampleCount > 0 && maxHeight - minHeight > 0.05F;
-    }
-
-    boolean spansHumidity() {
-        return sampleCount > 0 && maxHumidity - minHumidity > 0.002F;
     }
 }

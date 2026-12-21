@@ -20,8 +20,6 @@ interface AutotestEnvironment {
 
     String role(BiomeGenBase biome);
 
-    String provenance(BiomeGenBase biome);
-
     boolean isAccepted(BiomeGenBase biome);
 
     int candidateCount();

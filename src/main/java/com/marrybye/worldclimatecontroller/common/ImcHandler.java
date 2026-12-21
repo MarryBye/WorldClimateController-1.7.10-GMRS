@@ -7,7 +7,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.world.biome.BiomeGenBase;
 
-import com.marrybye.worldclimatecontroller.Config;
 import com.marrybye.worldclimatecontroller.WorldClimateController;
 import com.marrybye.worldclimatecontroller.api.WccApi;
 import com.marrybye.worldclimatecontroller.catalog.BiomeDescriptor;
@@ -37,10 +36,8 @@ public final class ImcHandler {
                 continue;
             }
             if (!WccApi.IMC_REGISTER_BIOME.equalsIgnoreCase(message.key)) {
-                if (Config.debugLogging) {
-                    WorldClimateController.LOG
-                        .debug("WCC ignoring IMC message '{}' from {}", message.key, message.getSender());
-                }
+                WorldClimateController
+                    .debugLog("WCC ignoring IMC message '{}' from {}", message.key, message.getSender());
                 continue;
             }
             try {

@@ -13,7 +13,7 @@ import com.marrybye.worldclimatecontroller.catalog.BiomeRegistry;
 
 /**
  * Client-side resolver for declarative WCC biome tints registered through the API/IMC. Only descriptor overrides are
- * supplied; undeclared channels keep the biome's own color. Forge's BiomeEvent color hooks are used instead of mixins.
+ * supplied; undeclared channels keep the biome's own color. Mixins on the biome color getters apply these values.
  */
 public final class BiomeColorService {
 

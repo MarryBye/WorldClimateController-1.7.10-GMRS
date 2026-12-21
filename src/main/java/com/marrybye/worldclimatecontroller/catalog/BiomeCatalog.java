@@ -3,10 +3,8 @@ package com.marrybye.worldclimatecontroller.catalog;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 import net.minecraft.world.biome.BiomeGenBase;
 
@@ -18,7 +16,6 @@ public final class BiomeCatalog {
 
     private final List<BiomeDescriptor> descriptors;
     private final IdentityHashMap<BiomeGenBase, BiomeDescriptor> byBiome;
-    private final Map<String, BiomeDescriptor> byKey;
     private final CatalogStats stats;
     private final String hash;
 
@@ -30,13 +27,10 @@ public final class BiomeCatalog {
                 .compareTo(right.getStableKey()));
         this.descriptors = Collections.unmodifiableList(sorted);
         IdentityHashMap<BiomeGenBase, BiomeDescriptor> biomeMap = new IdentityHashMap<BiomeGenBase, BiomeDescriptor>();
-        Map<String, BiomeDescriptor> keyMap = new LinkedHashMap<String, BiomeDescriptor>();
         for (BiomeDescriptor descriptor : sorted) {
             biomeMap.put(descriptor.getBiome(), descriptor);
-            keyMap.putIfAbsent(descriptor.getNormalizedKey(), descriptor);
         }
         this.byBiome = biomeMap;
-        this.byKey = Collections.unmodifiableMap(keyMap);
         this.stats = stats;
         this.hash = computeHash(sorted);
     }
@@ -64,16 +58,6 @@ public final class BiomeCatalog {
 
     public boolean supports(BiomeGenBase biome) {
         return byBiome.containsKey(biome);
-    }
-
-    public List<BiomeDescriptor> descriptorsForRole(BiomeRole role, String worldTypeId) {
-        List<BiomeDescriptor> result = new ArrayList<BiomeDescriptor>();
-        for (BiomeDescriptor descriptor : descriptors) {
-            if (descriptor.hasRole(role) && descriptor.availableFor(worldTypeId)) {
-                result.add(descriptor);
-            }
-        }
-        return result;
     }
 
     /** Finds an enabled descriptor by canonical key, {@code name:<biome name>} or numeric id. */

@@ -11,8 +11,8 @@ import com.marrybye.worldclimatecontroller.client.BiomeColorService;
 
 /**
  * Applies explicit declarative WCC colors to biome color queries. Renderers and smooth-color caches that resolve colors
- * through {@link BiomeGenBase} (vanilla, Angelica/Celeritas and modded renderers) therefore see descriptor overrides
- * without extra per-mod hooks. Undeclared channels keep the biome's native color.
+ * through {@link BiomeGenBase} therefore see descriptor overrides without extra per-mod hooks. Undeclared channels
+ * keep the biome's native color.
  */
 @Mixin(value = BiomeGenBase.class, priority = 1100)
 public class MixinBiomeGenBase {

@@ -40,14 +40,4 @@ public final class BiomeRoles {
         }
         return BiomeRole.LAND;
     }
-
-    public static BiomeRole roleForDescriptor(BiomeDescriptor descriptor) {
-        if (descriptor == null) {
-            return BiomeRole.LAND;
-        }
-        if (descriptor.hasRole(BiomeRole.LAND)) {
-            return BiomeRole.LAND;
-        }
-        return descriptor.getPrimaryRole();
-    }
 }

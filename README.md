@@ -2,52 +2,56 @@
 
 Shared climate and biome placement library for MarryBye's Minecraft 1.7.10 mods.
 
-WorldClimateController (WCC) owns one canonical temperature/humidity map for every Overworld seed, declares biome
-placement roles and priorities, selects biomes through a deterministic engine, exposes authoritative snow/freezing
-checks, and provides the shared `/wcc_preview` interactive world preview. RWG, Aqua Acrobatics, Snowfall and Neorism
-depend on WCC and register their biomes/climate modifiers through its API; terrain mods can also register optional
-preview data providers through the same public API.
+WorldClimateController provides one canonical temperature and humidity map for every Overworld seed, declarative biome
+placement roles and priorities, deterministic biome selection, authoritative snow and freezing checks, declarative biome
+color overrides, and the shared `/wcc_preview` world preview. Other mods register biomes and temperature modifiers
+through the public API. Terrain mods can register optional preview data providers through the same API.
 
 ## Requirements
 
-WCC runs on Minecraft 1.7.10 with Forge 10.13.4.1614, the GT New Horizons runtime stack, and MBUI. Every entry below is
-mandatory.
+WorldClimateController runs on Minecraft 1.7.10 with Forge 10.13.4.1614. Every entry below is mandatory.
 
-| Dependency | Minimum version | Manual download |
+| Dependency | Minimum version | Download |
 | --- | --- | --- |
+| Minecraft | 1.7.10 | [Minecraft 1.7.10](https://minecraft.wiki/w/Java_Edition_1.7.10) |
 | Minecraft Forge | 10.13.4.1614 | [Forge 1.7.10 downloads](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.7.10.html) |
-| lwjgl3ify | 3.1.1 | [Modrinth](https://modrinth.com/mod/lwjgl3ify) |
-| UniMixins | 0.3.2-all | [Modrinth](https://modrinth.com/mod/unimixins) |
-| GTNHLib | 0.12.17 | [Modrinth](https://modrinth.com/mod/gtnhlib) |
-| Hodgepodge | 2.8.23 | [Modrinth](https://modrinth.com/mod/hodgepodge) |
-| Angelica | 2.2.52 | [Modrinth](https://modrinth.com/mod/angelica) |
 | MBUI | 2.1.0 | [GitHub releases](https://github.com/MarryBye/MBUI-1.7.10-GMRS/releases) |
+| UniMixins | 0.3.2 | [GitHub releases](https://github.com/LegacyModdingMC/UniMixins/releases) |
+
+The mod metadata requires UniMixins 0.3.2 or newer and MBUI 2.1.0 or newer. MBUI is the only UI library used by the
+mod, including the configuration screen and the pre-generation preview screen.
+
+## Compatible mods
+
+- [Realistic World Gen](https://github.com/MarryBye/RealisticWorldGen-1.7.10-GMRS)
+- [Aqua Acrobatics](https://github.com/MarryBye/AquaAcrobatics-1.7.10-GMRS)
+- [Snowfall](https://github.com/MarryBye/Snowfall-1.7.10-GMRS)
+- [Neorism](https://github.com/MarryBye/Neorism-1.7.10-GMRS)
+- Biomes O' Plenty 1.7.10
+- Thaumcraft 4
+
+Biomes O' Plenty and Thaumcraft descriptors are soft reflection integrations with no hard dependency. Other modded
+Overworld biomes are discovered through Forge's `BiomeManager` and `BiomeDictionary` data.
 
 ## Installation
 
 ### From a release
 
-WCC is a library mod and also changes vanilla overworld temperature, snow/ice rules and biome placement when installed.
-
 1. Download `WorldClimateController-<version>-1.7.10-GMRS.jar` from
-   [Releases](https://github.com/MarryBye/WorldClimateController-1.7.10-GMRS/releases). The plain jar is playable; `-dev`
-   and `-sources` are not.
-2. Put it in the `mods/` folder next to RWG, Aqua Acrobatics, Snowfall, Neorism and MBUI.
-3. Add every dependency from the table above.
-
-This update imports the refactored canonical stack from the desktop variant: pure-Java `core` (`ClimateMap`,
-`ClimateParams`, `ClimateBands`, `ClimateRules`, `PlacementField`), `catalog` (immutable descriptors, catalog builder
-chain, generator adapters, JSON overrides, selector), `common.gen.LayerBuilder`/`WccBaseLayer` base-layer wrapping,
-per-world `WccWorldData`/`WccWorldRuntime`, audit/autotest helpers, and the legacy `api` compatibility facade is
-mirrored into the canonical catalog for sibling mods. MBUI remains the only preview/config UI path.
+   [Releases](https://github.com/MarryBye/WorldClimateController-1.7.10-GMRS/releases). The plain jar is playable.
+   The `-dev` and `-sources` jars are not playable.
+2. Put the jar in the `mods/` folder.
+3. Install every dependency from the requirements table.
 
 ### From source
 
 1. Install JDK 25. The build pins it in `.java-version` and `gradle/gradle-daemon-jvm.properties`.
-2. Run `./gradlew build`; the jars are written to `build/libs/`. Do not put dependency jars in `libs/`.
-3. `./gradlew runClient` starts a development client.
+2. Run `./gradlew build`. The jars are written to `build/libs/`. Dependency jars are resolved from remote Maven
+   repositories and do not belong in `libs/`.
+3. Run `./gradlew spotlessApply` before submitting changes.
+4. Run `./gradlew runClient` to start a development client.
 
-Mods depending on WCC resolve it from JitPack as
+Mods depending on WorldClimateController resolve it from JitPack as
 `com.github.MarryBye:WorldClimateController-1.7.10-GMRS:<tag>`.
 
 ## Usage
@@ -62,37 +66,32 @@ boolean snow = WorldClimate.isSnowyAt(world, blockX, blockY, blockZ);
 ```
 
 `WorldClimate` is the single temperature source for the modpack. Seasonal mods register a `TemperatureModifier`
-(Snowfall does this for absolute winter) instead of computing their own temperature. WCC applies the same map and
-modifiers to world snow/freezing checks and to its client weather renderer hook, while the `/wcc_preview` Temperature
-mode shows the raw climate map. Height cooling follows the canonical `ClimateMap` altitude curve: cooling starts above
-y=80 and falls at 0.05/40 per block, so Cold lowlands stay rain instead of turning snowy just above y=64.
+through `WccApi.registerTemperatureModifier` instead of computing their own temperature. WCC applies the same climate
+map and modifiers to world snow and freezing checks and to its client weather renderer hook. The `/wcc_preview`
+Temperature mode shows the raw climate map. Height cooling follows the canonical `ClimateMap` curve: cooling starts
+above y=80 and falls at 0.05/40 per block, so cold lowlands stay rain instead of turning snowy just above y=64.
 
-The canonical map is `core.ClimateMap(seed, dimensionId, ClimateParams)`: double-precision, deterministic across JVMs,
-16-block interpolation grid with a bounded per-instance tile cache released on close. `WorldClimate.forSeed(seed)`
-and the legacy `ClimateModel` facade delegate temperature/humidity/sampling to that map, while static
-`WorldClimate.temperatureAt`/`humidityAt`/`isSnowyAt`/`isFreezingAt` use the saved per-world runtime map in
-WRAP/NATIVE overworlds, smoothed vanilla biome metadata in PASSIVE overworlds, and vanilla values/thresholds in
-unsupported dimensions. New-world defaults and mode/parameter persistence live in `Config` and
-`data/worldclimatecontroller.dat` (`WccWorldData`), so existing worlds keep their saved values.
+The canonical map is `core.ClimateMap`, using double-precision deterministic arithmetic, a 16-block interpolation grid,
+and a bounded per-instance tile cache released on close. `WorldClimate.forSeed` and the `ClimateModel` facade delegate
+temperature and humidity queries to that map. Static `WorldClimate.temperatureAt`, `humidityAt`, `isSnowyAt` and
+`isFreezingAt` use the saved per-world runtime map in WRAP and NATIVE overworlds, smoothed vanilla biome metadata in
+PASSIVE overworlds, and vanilla values and thresholds in unsupported dimensions. World parameters and mode persistence
+live in `Config` and `data/worldclimatecontroller.dat` through `WccWorldData`.
 
 ### World generation and modes
 
 `common.gen.LayerBuilder` listens to Forge `WorldTypeEvent.InitBiomeGens`, finds `GenLayerHills` by typed field
-traversal and wraps only its parent (the `WorldType.getBiomeLayer` result) with `WccBaseLayer`; downstream vanilla
-layers (hills, rare biomes, shore, river mix, zooms, Voronoi) stay untouched. `WccBaseLayer` receives the real base cell
-size (64 blocks default/amplified, 256 blocks large biomes) and consults `catalog.BiomeSelector` over the world's
-`ClimateMap`. A foreign layer-stack replacement is detected element-wise and falls back to `PASSIVE`.
+traversal and wraps only its parent with `WccBaseLayer`. Downstream vanilla layers remain untouched. `WccBaseLayer`
+receives the real base cell size and consults `catalog.BiomeSelector` over the world climate map. A foreign layer stack
+replacement is detected and falls back to PASSIVE mode.
 
-- New supported vanilla worlds (`default`, `largeBiomes`, `amplified`) start in `WRAP`.
-- Existing worlds without WCC data start in `PASSIVE` with a log/chat notice; `/wcc_mode wrap confirm` followed by a
-  reload explicitly enables WRAP for new chunks and warns about the seam.
-- Native generators with a registered adapter prefer `NATIVE`; unknown stacks/world types remain `PASSIVE`.
+- New supported vanilla worlds start in WRAP mode.
+- Existing worlds without WCC data start in PASSIVE mode with a log and chat notice. `/wcc_mode wrap confirm` followed
+  by a reload enables WRAP for new chunks and warns about the seam.
+- Native generators with a registered adapter prefer NATIVE mode. Unknown world types remain in PASSIVE mode.
 - `WccWorldData` saves mode, reason, algorithm version, climate variation, biome region size, catalog hash and
-  explicit-wrap state via `MapStorage`; `ServerWorldPreparation` reads it before the first world constructor builds
-  `GenLayer`s, and `PacketWorldSync` syncs the snapshot to clients on login.
-
-The old `MixinGenLayer` whole-array replacement was removed because it conflicted with the refactored event/reflection
-base-layer wrapper; `MixinWorld` and client weather/color mixins remain in the destination build.
+  explicit-wrap state through `MapStorage`. `ServerWorldPreparation` reads it before world construction, and
+  `PacketWorldSync` syncs the snapshot to clients on login.
 
 ### Declarative biomes
 
@@ -102,96 +101,92 @@ BiomeRegistry.register(
         .roles(BiomeRole.LAND)
         .temperatureBand(ClimateBands.BAND_COLD)
         .weight(0.5F)
-        .placementScale(1.0F) // optional coherent patch size multiplier
-        .grassColor(0x7DA64B) // optional declarative tint overrides (0xRRGGBB)
+        .placementScale(1.0F)
+        .grassColor(0x7DA64B)
         .foliageColor(0x5E9B3C)
         .waterColor(0x3F76E4)
-        .worldTypes("my_world_type")); // omit for all overworld world types
+        .worldTypes("my_world_type"));
 ```
 
-World types pass a `PlacementContext` to `BiomeSelectionEngine.select(...)`; roles cover `LAND`, `COAST`, `RIVER`,
-`OCEAN` and `DEEP_OCEAN`. Legacy `api.BiomeRegistry.register(...)` declarations keep their original descriptor
-instances for RWG/Aqua/Neorism and are mirrored into `catalog.BiomeRegistry`, preserving legacy `profileKey`, terrain
-height and color fields. The canonical catalog builder applies the source chain JSON overrides
-(`config/worldclimatecontroller-biomes.json`) > explicit `catalog.BiomeRegistry`/`WccApi`/IMC declarations >
-built-in vanilla and compat bridges > best-effort `AutoDescriptorSource` descriptors, all lazily per world. Roles,
-temperature bands, optional raw temperature ranges (hard sub-band borders such as the cold-snowy edge), humidity,
-terrain class/height, weight, placement scale, rarity, world types, priority and colors are filtered by the canonical
-`BiomeSelector` (with soft climate/height borders, terrain class transition costs, separate rare pass and stable-key
-tie breaks); the legacy `BiomeSelectionEngine` is kept for sibling callers. Positive priority marks an exclusive
-owner tier: Aqua uses priority 100 for all 12 ocean/deep-ocean/frozen/river water biomes, RWG water descriptors use
-priority 50/40 as fallback, and vanilla water descriptors remain standalone fallback. A context may anchor selection
-to a deterministic cell. Vanilla biomes, Aqua, RWG, Neorism and auto descriptors for third-party `BiomeManager` entries
-all flow through the registry; explicit descriptors replace auto descriptors for the same biome. WCC also ships
-built-in default-world BRIDGE descriptors for Biomes O' Plenty 1.7.10 (every overworld main, sub, ocean and river
-biome, respecting BOP's disabled-biome settings) and Thaumcraft 4 (Magical Forest and Tainted Land); both are soft
-reflection integrations with no hard dependency, and RWG keeps its separate profile descriptors for its world type.
+World types pass a `PlacementContext` to `BiomeSelectionEngine.select`, and the canonical `catalog.BiomeSelector`
+handles selection for generated layers. Roles cover `LAND`, `COAST`, `RIVER`, `OCEAN` and `DEEP_OCEAN`. Legacy
+`api.BiomeRegistry.register` declarations keep their descriptor instances for consuming mods and are mirrored into
+`catalog.BiomeRegistry`. The catalog builder applies sources in this order: JSON overrides in
+`config/worldclimatecontroller-biomes.json`, explicit `catalog.BiomeRegistry` or `WccApi` declarations, built-in
+vanilla and compat bridges, then best-effort `AutoDescriptorSource` descriptors.
+
+Descriptors support roles, temperature bands, optional raw temperature ranges for sub-band borders, humidity, terrain
+classes, terrain heights, weights, placement scales, rarity, world types, priorities and colors. Positive priority marks
+an exclusive owner tier for water biomes. A placement context may anchor selection to a deterministic cell. Explicit
+descriptors replace auto descriptors for the same biome.
 
 ### Declarative block tints
 
-A descriptor can declare `grassColor`, `foliageColor` and `waterColor` (`0xRRGGBB`) declaratively; an undeclared channel
-keeps the biome's native color (vanilla overrides, RWG water colors, Aqua and modded biome colors). WCC applies the
-declared colors through the biome color getters, so renderers and smooth-color caches such as Angelica/Celeritas read
-them directly without competing block-level color hooks; smooth border blending is owned by Angelica's Biome Blend
-when installed, and otherwise falls back to vanilla's local biome color sampling. Snowfall frost tints remain on top
-for snowy foliage. The **Block tints** category in the MBUI config screen toggles color overrides; the **Climate**
-category exposes the climate variation default (0..100) and the base biome region size used by the placement engine
-(default 1600, 100..4000). The MBUI config provider/screen/factory (`ClimateConfigProvider`, `ClimateConfigScreen`,
-`ClimateConfigScreenFactory`) remains the mod's `guiFactory`; legacy `climate`/`placement`/`tints` config keys migrate
-into the `world`/`client` categories on load. World parameters saved in a world are not overwritten by global config.
+A descriptor can declare `grassColor`, `foliageColor` and `waterColor` as `0xRRGGBB`. An undeclared channel keeps the
+biome native color. WCC applies declared colors through the biome color getters, so renderers and smooth color caches
+read them directly. Smooth border blending uses the game biome color sampling; Snowfall frost tints remain on top for
+snowy foliage.
+
+The MBUI configuration screen exposes every mod option:
+
+- **Climate**: `climateVariation` from 0 to 100 and `biomeRegionSize` from 100 to 4000 blocks.
+- **Block tints**: `biomeTintsEnabled`.
+- **Diagnostics**: `debugLogging`, disabled by default. When disabled, debug-level diagnostic messages and catalog
+  warnings are not written to the log. When enabled, they are written through the mod logger.
+
+Changes are staged by MBUI, marked with an asterisk and italics until applied, and saved through `Config.save` when
+Apply is pressed. World generation parameters saved in a world are not overwritten by global config.
 
 ### Commands and preview
 
-Operator-only commands (permission level 2; `/wcc_preview` hides the world seed from non-operators):
+Operator-only commands require permission level 2. `/wcc_preview` hides the world seed from non-operators.
 
 - `/wcc_preview` opens the shared MBUI world preview centered on your current position.
 - `/wcc_preview <blockX> <blockZ>` opens it centered on that block position.
-- `/wcc_mode [status|wrap confirm|passive confirm]` shows effective mode/reason or changes the saved world mode for a
-  reload (existing chunks keep old biomes, so a seam is expected).
-- `/wcc_audit [areaChunks] [file]` reports catalog/role/border selection metrics for the loaded world; optional file
-  writes the same report lines to disk.
-- `/wcc_pregen [radiusChunks]` forces spawn-area chunk pre-generation for diagnostics (0..16, default 2).
+- `/wcc_mode [status|wrap confirm|passive confirm]` shows the effective mode and reason or changes the saved world
+  mode for a reload. Existing chunks keep old biomes, so a seam is expected.
+- `/wcc_audit [areaChunks] [file]` reports catalog, role and border selection metrics for the loaded world. The
+  optional file path writes the same report lines to disk.
+- `/wcc_pregen [radiusChunks]` forces spawn-area chunk pre-generation for diagnostics, 0 to 16, default 2.
 
-The responsive MBUI map has four modes: **Relief** (shaded hypsometric terrain and ocean floor), **Temperatures** (WCC
-raw climate gradient), **Heights** (banded elevation map) and **Biomes** (biome and water-depth colors). It has two
-separate views built from world-anchored rasters generated asynchronously by a background worker, so terrain quality
-does not depend on zoom. `GuiWccPreview` is MBUI-based (`UiChunkMap`, `UiPanel`, `UiScrollList`, etc.) and receives the
-server-synchronized `WorldSyncInfo`; standalone/create-world previews synthesize the new-world WCC parameters. The
-fallback source (`WccPreviewSource`) now renders the real `LayerBuilder` WRAP/PASSIVE biome stack rather than legacy
-per-column descriptor selection, uses an adaptive 128-block tile cache (dense rows fill a tile; sparse zoom-out samples
-single blocks), and the engine caches sampled columns in a bounded LRU while capping rasters at 32,768 samples. The
-temperature palette is a continuous 10-stop gradient over the full `[-1, 1]` range, with distinct frozen/snow/cold
-biome colors so winter regions are visible:
+The preview screen is built from MBUI components. It has four modes: **Relief**, **Temperatures**, **Heights** and
+**Biomes**. It has two views built from world-anchored rasters generated asynchronously by a background worker, so
+terrain quality does not depend on zoom. `GuiWccPreview` is an MBUI screen using `UiChunkMap`, `UiPanel`, `UiScrollList`
+and `UiRect` elements, and receives the server-synchronized `WorldSyncInfo`. Standalone create-world previews
+synthesize new-world WCC parameters.
 
-- **World map** shows the normal terrain raster without structure markers. Zoom only changes the view scale and what
-  region is under the cursor; cells are always 8x8-chunk regions. A single click selects a region and shows concise info
-  in the left panel (chunk bounds, type, biome shares, average temperature/humidity/height with compact ranges when the
-  cell spans values, ocean depth, and the structures present when structure scanning is enabled). Double-clicking a
-  region opens its region map. WASD/arrows pan, the mouse wheel or Zoom out/in buttons zoom, and Center player returns
-  to you.
+The fallback source builds the real `LayerBuilder` WRAP or PASSIVE biome stack, uses an adaptive 128-block tile cache,
+and caches sampled columns in a bounded LRU while capping rasters at 32,768 samples. The temperature palette is a
+continuous 10-stop gradient over the full `[-1, 1]` range with distinct frozen, snow and cold biome colors.
+
+- **World map** shows the normal terrain raster without structure markers. Zoom changes the view scale and what region
+  is under the cursor; cells are always 8x8-chunk regions. A single click selects and highlights a region and shows
+  concise info in the left panel: chunk bounds, type, biome shares, average temperature, humidity and height with
+  ranges when values span, ocean depth, and structures present when scanning is enabled. Double-clicking a region
+  opens its region map. WASD and arrows pan, the mouse wheel and Zoom out and Zoom in buttons scale the map, and Center
+  player returns to the player.
 - **Region map** opens one 8x8-chunk region fitted to the map area, draws the chunk grid, overlays colored structure
-  markers and lets you click chunks to select them and view their concise info. The **Structures** switch enables or
-  disables structure scanning/markers/info entirely; while enabled, check rows choose which structure types are shown.
+  markers and lets you click chunks to select them and view concise info. The **Structures** switch enables or
+  disables structure scanning, markers and info. When enabled, check rows choose which structure types are shown.
   Back, the clickable **World map** breadcrumb segment, or Escape returns to the world map.
 
-Hover tooltips are disabled on the map component via its tooltip flag; info is shown only for the selected cell, which is
-highlighted with a square. Right-click opens the context menu with **Copy coordinates** and **Teleport**, or click
-outside to close it. Create-world mode adds seed text/random/generate controls and an Apply & Back button.
+Hover tooltips are disabled on the map component through `UiChunkMap.setDrawTooltip(false)`. The selected cell is shown
+with a square highlight. Right-click opens a context menu with **Copy coordinates** and **Teleport**; clicking outside
+closes it. Create-world mode adds seed text, random, generate controls and an Apply & Back button.
 
 ### Preview data providers
 
-Terrain mods can register a `PreviewDataProvider` with `PreviewRegistry` from the public `api` package. Providers map a
-seed to a `PreviewDataSource` that samples columns (`BiomeGenBase`, surface height and region kind) and supplies the sea
-level; WCC combines those columns with its own climate temperature/humidity samples. A source may also implement
-`PreviewStructureSource` to return `PreviewStructure` entries for a chunk range; WCC scans the selected region on a
-cancellable background thread, lists its structures in region info and overlays colored markers in the region map. The
-registry also selects a provider by world type name and passes an opaque server context token for `/wcc_preview`. RWG
-registers its provider this way (including Aqua shipwrecks/ruins/monuments and RWG villages/temples) and opens the same
-screen from its create-world **Preview** button. The `PreviewRequest` also carries the synchronized `WorldSyncInfo` for
-providers that need WCC mode/parameters. When no provider handles a world type, WCC uses `WccPreviewSource`, which
-builds the real wrapped/passive `LayerBuilder` stack through `RuntimeFactory`/the canonical catalog and never generates
-chunks.
+Terrain mods can register a `PreviewDataProvider` with `PreviewRegistry` from the public `api` package. Providers map
+a seed to a `PreviewDataSource` that samples columns with biome, surface height and region kind, and supplies the sea
+level. WCC combines those columns with its own climate samples. A source may also implement `PreviewStructureSource` to
+return `PreviewStructure` entries for a chunk range. WCC scans the selected region on a cancellable background thread,
+lists structures in region info and overlays colored markers in the region map.
+
+The registry selects a provider by world type name and passes an opaque server context token for `/wcc_preview`.
+`PreviewRequest` carries the synchronized `WorldSyncInfo` for providers that need WCC mode or parameters. When no
+provider handles a world type, WCC uses `common.preview.WccPreviewSource`, which builds the real wrapped or passive
+`LayerBuilder` stack through `RuntimeFactory` and the canonical catalog and never generates chunks.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT License. See [LICENSE](LICENSE).

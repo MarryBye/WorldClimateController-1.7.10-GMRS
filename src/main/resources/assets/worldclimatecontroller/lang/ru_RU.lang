@@ -6,9 +6,10 @@ config.worldclimatecontroller.biomeRegionSize=Размер регионов би
 config.worldclimatecontroller.biomeRegionSize.tooltip=Базовый размер связных регионов биомов в блоках. Большие значения делают соседние биомы шире и спокойнее.
 config.worldclimatecontroller.category.tints=Оттенки блоков
 config.worldclimatecontroller.biomeTintsEnabled=Переопределение цветов биомов
-config.worldclimatecontroller.biomeTintsEnabled.tooltip=Применять декларативные цвета травы, листвы и воды из описаний биомов WCC. Плавное смешивание на границах выполняет биом-бленд Angelica, а без него — обычный цветовой сэмплинг Minecraft.
+config.worldclimatecontroller.biomeTintsEnabled.tooltip=Применять декларативные цвета травы, листвы и воды из описаний биомов WCC. Плавное смешивание на границах выполняет штатное смешивание цветов биомов Minecraft.
+config.worldclimatecontroller.category.diagnostics=Диагностика
 config.worldclimatecontroller.debugLogging=Отладочный лог
-config.worldclimatecontroller.debugLogging.tooltip=Писать диагностические сообщения WCC в лог.
+config.worldclimatecontroller.debugLogging.tooltip=Писать в лог отладочные диагностические сообщения WCC и предупреждения каталога. По умолчанию отключено.
 
 wcc.band.0=Ледяная
 wcc.band.1=Холодная
@@ -17,6 +18,8 @@ wcc.band.3=Тёплая
 wcc.band.4=Жаркая
 
 wcc.command.player_only=Эту команду можно использовать только игроку.
+wcc.command.no_world=Нет загруженного Верхнего мира для этой команды.
+wcc.chat.existing_passive=WorldClimateController: в этом существующем мире нет данных WCC, он работает в режиме PASSIVE. Используйте /wcc_mode wrap confirm, чтобы включить WRAP для новых чанков.
 
 wcc.preview.mode.relief=Рельеф
 wcc.preview.mode.temperature=Температуры

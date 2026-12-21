@@ -14,7 +14,6 @@ public final class SelectionMetrics {
     private final AtomicLong terrainClassExpansions = new AtomicLong();
     private final AtomicLong climateRelaxations = new AtomicLong();
     private final AtomicLong vanillaFallbacks = new AtomicLong();
-    private final ConcurrentHashMap<String, AtomicLong> fallbackReasons = new ConcurrentHashMap<String, AtomicLong>();
     private final ConcurrentHashMap<String, AtomicLong> selectedByRole = new ConcurrentHashMap<String, AtomicLong>();
 
     public void record(PlacementContext context, SelectionResult result) {
@@ -33,7 +32,6 @@ public final class SelectionMetrics {
         }
         if (result.isVanillaFallback()) {
             vanillaFallbacks.incrementAndGet();
-            increment(fallbackReasons, "vanilla-source");
         }
         if (result.getDescriptor() != null) {
             increment(
@@ -81,10 +79,6 @@ public final class SelectionMetrics {
 
     public long getVanillaFallbacks() {
         return vanillaFallbacks.get();
-    }
-
-    public Map<String, Long> getFallbackReasons() {
-        return snapshot(fallbackReasons);
     }
 
     public Map<String, Long> getSelectedByRole() {

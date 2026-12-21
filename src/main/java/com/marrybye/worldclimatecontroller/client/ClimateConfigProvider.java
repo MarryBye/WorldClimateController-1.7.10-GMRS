@@ -6,6 +6,7 @@ import com.marrybye.mbui.api.MbConfigScreenProvider;
 import com.marrybye.mbui.ui.UiIcons;
 import com.marrybye.worldclimatecontroller.Config;
 import com.marrybye.worldclimatecontroller.WorldClimateController;
+import com.marrybye.worldclimatecontroller.core.ClimateParams;
 
 public class ClimateConfigProvider implements MbConfigScreenProvider {
 
@@ -29,9 +30,9 @@ public class ClimateConfigProvider implements MbConfigScreenProvider {
             "config.worldclimatecontroller.climateVariation.tooltip",
             () -> Config.climateVariation,
             value -> Config.climateVariation = value,
-            25,
-            0,
-            100);
+            ClimateParams.DEFAULT_CLIMATE_VARIATION,
+            ClimateParams.MIN_CLIMATE_VARIATION,
+            ClimateParams.MAX_CLIMATE_VARIATION);
         builder.integer(
             climate,
             "config.worldclimatecontroller.biomeRegionSize",
@@ -51,8 +52,10 @@ public class ClimateConfigProvider implements MbConfigScreenProvider {
             () -> Config.biomeTintsEnabled,
             value -> Config.biomeTintsEnabled = value,
             true);
+        MbConfigCategory diagnostics = builder
+            .category("diagnostics", "config.worldclimatecontroller.category.diagnostics", UiIcons.WARNING);
         builder.bool(
-            climate,
+            diagnostics,
             "config.worldclimatecontroller.debugLogging",
             "config.worldclimatecontroller.debugLogging.tooltip",
             () -> Config.debugLogging,

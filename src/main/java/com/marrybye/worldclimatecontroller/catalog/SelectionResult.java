@@ -11,20 +11,15 @@ public final class SelectionResult {
     private final boolean expandedTerrainClass;
     private final boolean relaxedClimate;
     private final boolean rareSelection;
-    private final int terrainClassCost;
-    private final double climatePenalty;
 
     public SelectionResult(BiomeDescriptor descriptor, BiomeGenBase biome, boolean vanillaFallback,
-        boolean expandedTerrainClass, boolean relaxedClimate, boolean rareSelection, int terrainClassCost,
-        double climatePenalty) {
+        boolean expandedTerrainClass, boolean relaxedClimate, boolean rareSelection) {
         this.descriptor = descriptor;
         this.biome = biome;
         this.vanillaFallback = vanillaFallback;
         this.expandedTerrainClass = expandedTerrainClass;
         this.relaxedClimate = relaxedClimate;
         this.rareSelection = rareSelection;
-        this.terrainClassCost = terrainClassCost;
-        this.climatePenalty = climatePenalty;
     }
 
     public BiomeDescriptor getDescriptor() {
@@ -51,15 +46,7 @@ public final class SelectionResult {
         return rareSelection;
     }
 
-    public int getTerrainClassCost() {
-        return terrainClassCost;
-    }
-
-    public double getClimatePenalty() {
-        return climatePenalty;
-    }
-
-    public static SelectionResult vanillaFallback(BiomeGenBase source, String reason) {
-        return new SelectionResult(null, source, true, false, false, false, 0, 0.0D);
+    public static SelectionResult vanillaFallback(BiomeGenBase source) {
+        return new SelectionResult(null, source, true, false, false, false);
     }
 }

@@ -76,10 +76,6 @@ public final class LayerBuilder {
             this.failureReason = failureReason;
         }
 
-        public GenLayer[] getLayers() {
-            return layers;
-        }
-
         public GenLayer getGenerationLayer() {
             return layers[0];
         }
@@ -246,7 +242,6 @@ public final class LayerBuilder {
             } else {
                 plan.effectiveMode = GeneratorMode.PASSIVE;
                 plan.effectiveReason = "unsupported-layer-stack";
-                plan.activeSelectionContext = null;
                 plan.activeRuntime = null;
                 runtime.close();
             }
@@ -410,7 +405,7 @@ public final class LayerBuilder {
      * Derives the base layer cell size in blocks from the number of GenLayerZoom instances between the final
      * generator layer and GenLayerHills. Each zoom doubles resolution starting from the 4-block final layer cells.
      */
-    private static int baseCellSizeBlocks(GenLayer root, GenLayer hills) {
+    private static int baseCellSizeBlocks(GenLayer root) {
         List<GenLayer> path = findPath(root, GenLayerHills.class);
         if (path == null) {
             return 64;
@@ -469,7 +464,7 @@ public final class LayerBuilder {
             if (originalBase instanceof WccBaseLayer) {
                 return true;
             }
-            int cellSizeBlocks = baseCellSizeBlocks(layers[0], hills);
+            int cellSizeBlocks = baseCellSizeBlocks(layers[0]);
             WccBaseLayer wrapper = new WccBaseLayer(seed, originalBase, context, cellSizeBlocks);
             field.set(hills, wrapper);
             wrapper.initWorldGenSeed(seed);
@@ -478,10 +473,8 @@ public final class LayerBuilder {
             logInjectionSkip(
                 "exception " + throwable.getClass()
                     .getName() + ": " + throwable.getMessage());
-            if (com.marrybye.worldclimatecontroller.Config.debugLogging) {
-                com.marrybye.worldclimatecontroller.WorldClimateController.LOG
-                    .debug("WCC base layer injection failure stack", throwable);
-            }
+            com.marrybye.worldclimatecontroller.WorldClimateController
+                .debugLog("WCC base layer injection failure stack", throwable);
             return false;
         }
     }

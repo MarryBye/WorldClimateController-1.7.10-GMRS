@@ -9,18 +9,6 @@ public enum BiomeRole {
     OCEAN,
     DEEP_OCEAN;
 
-    public boolean isWater() {
-        return this == COAST || this == RIVER || this == OCEAN || this == DEEP_OCEAN;
-    }
-
-    public boolean isOcean() {
-        return this == OCEAN || this == DEEP_OCEAN;
-    }
-
-    public boolean isLandOnly() {
-        return this == LAND;
-    }
-
     public static BiomeRole parse(String value) {
         if (value == null) {
             return null;

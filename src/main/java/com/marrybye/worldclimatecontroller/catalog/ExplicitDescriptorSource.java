@@ -6,16 +6,6 @@ import java.util.List;
 public final class ExplicitDescriptorSource implements DescriptorSource {
 
     @Override
-    public String getName() {
-        return "api";
-    }
-
-    @Override
-    public DescriptorProvenance getProvenance() {
-        return DescriptorProvenance.API;
-    }
-
-    @Override
     public List<BiomeDescriptor> collect() {
         return BiomeRegistry.descriptors();
     }

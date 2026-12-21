@@ -162,7 +162,6 @@ public class PreviewQualityTest {
                 Thread.sleep(10L);
             }
             long elapsedMs = (System.nanoTime() - started) / 1000000L;
-            System.out.println("WCC preview sparse world raster 128x128 over 8192x8192 blocks: " + elapsedMs + " ms");
             assertNotNull("Sparse world raster should become ready within 10s", layer);
             assertTrue(
                 "Sparse world raster generation should not take >= 10s (took " + elapsedMs + " ms)",
@@ -195,8 +194,6 @@ public class PreviewQualityTest {
                 Thread.sleep(10L);
             }
             long denseElapsedMs = (System.nanoTime() - denseStart) / 1000000L;
-            System.out
-                .println("WCC preview dense temperature raster 256x256 over 512x512 blocks: " + denseElapsedMs + " ms");
             assertNotNull("Dense temperature raster should become ready within 10s", dense);
             assertTrue(
                 "Dense raster generation should not take >= 10s (took " + denseElapsedMs + " ms)",
@@ -215,9 +212,6 @@ public class PreviewQualityTest {
                 Thread.sleep(10L);
             }
             long worldElapsedMs = (System.nanoTime() - worldStart) / 1000000L;
-            System.out.println(
-                "WCC preview default-zoom world relief raster 256x160 over 4096x3200 blocks: " + worldElapsedMs
-                    + " ms");
             assertNotNull("Default-zoom world raster should become ready within 10s", world);
             assertTrue(
                 "Default-zoom world raster should not take >= 10s (took " + worldElapsedMs + " ms)",

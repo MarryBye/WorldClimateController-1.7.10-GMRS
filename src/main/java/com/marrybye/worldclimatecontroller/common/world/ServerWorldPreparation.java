@@ -80,10 +80,7 @@ public final class ServerWorldPreparation {
 
             PreparedWorld plan = new PreparedWorld(
                 Thread.currentThread(),
-                worldDir,
-                configDir,
                 existingWorld,
-                hasSavedData,
                 catalog,
                 params,
                 regionSize,
@@ -104,7 +101,7 @@ public final class ServerWorldPreparation {
                 catalog.getHash(),
                 catalog.getStats()
                     .getAccepted());
-            if (catalog.getStats()
+            if (Config.debugLogging && catalog.getStats()
                 .getWarnings() != null) {
                 for (String warning : catalog.getStats()
                     .getWarnings()) {
@@ -117,10 +114,7 @@ public final class ServerWorldPreparation {
             try {
                 PreparedWorld fallback = new PreparedWorld(
                     Thread.currentThread(),
-                    null,
-                    Config.getConfigDir(),
                     true,
-                    false,
                     BiomeCatalog.empty(),
                     ClimateParams.defaults(),
                     Config.biomeRegionSize,

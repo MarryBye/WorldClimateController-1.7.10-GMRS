@@ -45,10 +45,6 @@ public final class ClimateParams {
         return climateVariation;
     }
 
-    public ClimateParams withVariation(int variation) {
-        return new ClimateParams(algorithmVersion, variation);
-    }
-
     @Override
     public boolean equals(Object other) {
         if (this == other) {

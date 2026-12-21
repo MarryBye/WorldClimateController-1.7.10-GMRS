@@ -9,7 +9,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
@@ -26,6 +25,7 @@ import com.marrybye.mbui.ui.UiComponent;
 import com.marrybye.mbui.ui.UiContextMenu;
 import com.marrybye.mbui.ui.UiIcons;
 import com.marrybye.mbui.ui.UiPanel;
+import com.marrybye.mbui.ui.UiRect;
 import com.marrybye.mbui.ui.UiScrollList;
 import com.marrybye.mbui.ui.UiText;
 import com.marrybye.mbui.ui.UiTextButton;
@@ -142,6 +142,10 @@ public class GuiWccPreview extends GuiScreen {
     private final UiBreadcrumb breadcrumb = new UiBreadcrumb();
     private final UiPanel leftPanel = new UiPanel();
     private final UiChunkMap chunkMap = new UiChunkMap();
+    private final UiRect generatingOverlay = new UiRect(UiTheme.OVERLAY);
+    private final UiText generatingText = new UiText("").setCentered(true)
+        .setShadow(true)
+        .setColor(UiTheme.TEXT);
     private final UiTextField seedField = new UiTextField();
     private final UiText seedLabel = new UiText("").setShadow(true)
         .setColor(UiTheme.TEXT_MUTED);
@@ -1446,14 +1450,23 @@ public class GuiWccPreview extends GuiScreen {
         breadcrumb.render(mouseX, mouseY);
         leftPanel.render(mouseX, mouseY);
         chunkMap.render(mouseX, mouseY);
-        if (engine != null && visibleRasterLayer() == null && !chunkMap.isContextMenuOpen()) {
-            int centerX = chunkMap.x + chunkMap.width / 2;
+        boolean showGenerating = engine != null && visibleRasterLayer() == null && !chunkMap.isContextMenuOpen();
+        generatingOverlay.visible = showGenerating;
+        generatingText.visible = showGenerating;
+        if (showGenerating) {
             int centerY = chunkMap.y + chunkMap.height / 2;
-            Gui.drawRect(chunkMap.x + 8, centerY - 10, chunkMap.x + chunkMap.width - 8, centerY + 10, 0xB0000000);
-            String message = translate(
-                "wcc.preview.info.generating",
-                Integer.valueOf(engine.getRasterProgressPercent()));
-            drawCenteredString(fontRendererObj, message, centerX, centerY - 4, UiTheme.TEXT);
+            generatingOverlay.x = chunkMap.x + 8;
+            generatingOverlay.y = centerY - 10;
+            generatingOverlay.width = Math.max(1, chunkMap.width - 16);
+            generatingOverlay.height = 20;
+            generatingText
+                .setText(translate("wcc.preview.info.generating", Integer.valueOf(engine.getRasterProgressPercent())));
+            generatingText.x = generatingOverlay.x;
+            generatingText.y = centerY - 4;
+            generatingText.width = generatingOverlay.width;
+            generatingText.height = 10;
+            generatingOverlay.render(mouseX, mouseY);
+            generatingText.render(mouseX, mouseY);
         }
         zoomOutButton.render(mouseX, mouseY);
         zoomInButton.render(mouseX, mouseY);

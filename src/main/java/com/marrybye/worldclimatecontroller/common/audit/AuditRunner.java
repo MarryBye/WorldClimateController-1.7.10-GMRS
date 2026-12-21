@@ -78,13 +78,12 @@ public final class AuditRunner {
         int quartStartZ = Math.floorDiv(centerBlockZ, 4) - quartSize / 2;
         report.columns = quartSize * quartSize;
 
-        GenLayer rawLayer = null;
         GenLayer wccLayer = null;
         SelectionMetrics metrics = null;
         ClimateMap climateMap = null;
         try {
             LayerBuilder.BuiltLayers rawStack = LayerBuilder.buildStack(seed, type, GeneratorMode.PASSIVE, null, null);
-            rawLayer = rawStack.getGenerationLayer();
+            GenLayer rawLayer = rawStack.getGenerationLayer();
             if (mode == GeneratorMode.WRAP && adapter != null) {
                 climateMap = new ClimateMap(seed, 0, params);
                 metrics = new SelectionMetrics();

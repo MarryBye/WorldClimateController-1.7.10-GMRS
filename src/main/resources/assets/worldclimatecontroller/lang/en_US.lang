@@ -6,9 +6,10 @@ config.worldclimatecontroller.biomeRegionSize=Biome region size
 config.worldclimatecontroller.biomeRegionSize.tooltip=Base size of coherent biome regions in blocks. Larger values make neighbouring biomes form wider, calmer regions.
 config.worldclimatecontroller.category.tints=Block tints
 config.worldclimatecontroller.biomeTintsEnabled=Biome color overrides
-config.worldclimatecontroller.biomeTintsEnabled.tooltip=Apply declarative biome grass, foliage and water color overrides. Smooth border blending is handled by Angelica's biome blend when installed, otherwise by vanilla color sampling.
+config.worldclimatecontroller.biomeTintsEnabled.tooltip=Apply declarative biome grass, foliage and water color overrides. Smooth blending at biome borders uses the game's biome color blending.
+config.worldclimatecontroller.category.diagnostics=Diagnostics
 config.worldclimatecontroller.debugLogging=Debug logging
-config.worldclimatecontroller.debugLogging.tooltip=Write WCC diagnostic messages to the log.
+config.worldclimatecontroller.debugLogging.tooltip=Write debug-level WCC diagnostic messages and catalog warnings to the log. Disabled by default.
 
 wcc.band.0=Frozen
 wcc.band.1=Cold
@@ -17,6 +18,8 @@ wcc.band.3=Warm
 wcc.band.4=Hot
 
 wcc.command.player_only=This command can only be used by a player.
+wcc.command.no_world=No loaded overworld is available for this command.
+wcc.chat.existing_passive=WorldClimateController: this existing world has no WCC data and runs in PASSIVE mode. Use /wcc_mode wrap confirm to enable WRAP for new chunks.
 
 wcc.preview.mode.relief=Relief
 wcc.preview.mode.temperature=Temperatures
