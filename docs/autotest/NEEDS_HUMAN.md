@@ -13,7 +13,5 @@
 4. **Sibling mod runtime compatibility** `[НЕ ПРОВЕРЕНО]`: RWG/Aqua/Snowfall/Neorism public API signatures were
    preserved and reviewed from source, but their jars were not launched together with the updated WCC jar in this
    headless smoke (only WCC + mandatory stack + MBUI loaded).
-5. **Usage note:** `./gradlew runServer` (legacy Java 8 launcher) fails before mods because mandatory lwjgl3ify's
-   relauncher rejects Java 8 server launches; use `runServer25` (or the normal modern-Java lwjgl3ify server launch)
-   for a dedicated server. Fresh-world smoke passed; graceful stop/restart persistence is left for manual/console
-   verification because stdin is not interactive in this harness.
+5. **Usage note:** Fresh-world smoke passed via `runServer25`; graceful stop/restart persistence is left for
+   manual or console verification because stdin is not interactive in this harness.

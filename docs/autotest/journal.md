@@ -6,10 +6,11 @@ Branch: `autotest/2026-12-20` in `WorldClimateController-1.7.10-GMRS`. Source va
 
 ## Decisions
 
-1. **Keep destination integration, import source architecture.** Destination requirements (GTNH stack, UniMixins,
-   Hodgepodge, lwjgl3ify, MBUI, `usesMixins = true`) stay in `dependencies.gradle`, `mcmod.info`, `@Mod` and build
-   files. The refactored `core`, `catalog`, `common.gen`, `common.world`, `common.audit`, `common.autotest`,
-   `common.preview`, commands, packets and tests were ported from the source variant.
+1. **Keep destination integration, import source architecture.** Destination integration for MBUI and UniMixins with
+   `usesMixins = true` stays in `dependencies.gradle`, `mcmod.info`, `@Mod` and build files. A later 2026-12-20 audit
+   removed the non-required runtime stack from mod dependencies and metadata. The refactored `core`, `catalog`,
+   `common.gen`, `common.world`, `common.audit`, `common.autotest`, `common.preview`, commands, packets and tests were
+   ported from the source variant.
 2. **MBUI remains the only UI path.** Destination `ClimateConfigProvider`, `ClimateConfigScreen`,
    `ClimateConfigScreenFactory` and MBUI `GuiWccPreview` are kept; desktop vanilla `WccConfigGui`/`ConfigGuiFactory`
    are not ported. The MBUI config provider is updated to the new defaults/ranges (`biomeRegionSize` default 1600,
@@ -54,9 +55,7 @@ Branch: `autotest/2026-12-20` in `WorldClimateController-1.7.10-GMRS`. Source va
   reason=new-world, algorithm=1, variation=25, regionSize=1600, catalogHash=a245e648df3615e6,
   catalogAccepted=58`; spawn list replaced with 28 land biomes; `WCC world data created: mode=WRAP, reason=new-world`;
   `WCC world ready: mode=WRAP, reason=new-world, ... adapter=vanilla`; `Done (6.283s)!`; no WCC exception or
-  mixin/injection error. Legacy `runServer` (Java 8) failed before mods due lwjgl3ify relauncher rejecting server
-  launch on Java 8; destination requires modern Java (`runServer25`) for the mandatory lwjgl3ify stack. The server
-  process was stopped after the `Done` marker to avoid leaving a game process.
+  mixin/injection error. The server process was stopped after the `Done` marker to avoid leaving a game process.
 - Forge source verification: `build/rfg/minecraft-src/java/net/minecraft/world/gen/layer/GenLayer.java`,
   `GenLayerVoronoiZoom.java` and `WorldChunkManager.java` confirmed `layers[0]=riverMix`, `layers[1]=voronoiZoom`
   at block coordinates, supporting `WccPreviewSource` tile/single sampling and the 64/256-block base cell logic.
